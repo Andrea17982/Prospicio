@@ -1,0 +1,46 @@
+# Prospicio, stato del lavoro
+
+Ultimo aggiornamento: 22 dicembre 2026.
+
+## Stato
+
+Versione 1.0.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
+
+## Decisioni prese dopo la specifica
+
+- Nessun limite al numero di email, username e nomi.
+- Icona: l'investigatore della navigazione in incognito.
+- Con una casella collegata le richieste partono da Prospicio via SMTP, dopo aver mostrato il testo completo.
+- Accesso Microsoft non incluso: non è stata trovata una conferma affidabile che l'email restituita sia verificata. Chi usa Outlook verifica un altro indirizzo.
+- Accesso Google disponibile solo se si compila con `PROSPICIO_GOOGLE_CLIENT_ID` e `PROSPICIO_GOOGLE_CLIENT_SECRET`.
+- I controlli email sono 12 e non 30: sono entrati solo quelli provati uno per uno.
+
+## Misure
+
+PC di sviluppo, Windows 11, versione release, 22 dicembre 2026.
+
+| Cosa | Risultato | Obiettivo |
+| --- | --- | --- |
+| Eseguibile | 15,4 MB | 25 MB |
+| Comparsa della finestra | circa 0,1 s, 1,6 s al primo avvio | 0,5 s |
+| CPU a finestra ferma | da 16 a 63 ms in 15 s | 0% |
+| Memoria a riposo | circa 150 MB, 199 MB al primo avvio | 150 MB |
+| Interfaccia con 10.000 righe | 0,53 ms per fotogramma, build di debug | 2 ms |
+| Ricerca, username inventato | 551 controlli in 12,9 s, 0 falsi positivi, 250 senza risposta | 45 s |
+| Ricerca, username comune | 28,2 s | 45 s |
+
+Le due ricerche precedono l'esclusione delle copie d'archivio da WhatsMyName.
+
+## Non verificato
+
+- Accesso IMAP, invio SMTP e disiscrizione con una casella reale.
+- Precisione con username reali del proprietario (obiettivo 90%).
+- Have I Been Pwned con una chiave reale.
+- Lettore di schermo e scala DPI diversa dal 100%.
+- Revisione legale dei testi GDPR.
+
+## Prossimo passo
+
+Provare il percorso completo con una casella reale: verifica, newsletter, disiscrizione, invio di una richiesta a un proprio indirizzo.
+
+Mai dati personali o risultati di ricerche reali in questo file.

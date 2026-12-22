@@ -1,0 +1,7 @@
+name = "Spotify"
+domain = "spotify.com"
+url = "https://spclient.wg.spotify.com/signup/public/v1/account?validate=1&email={email}"
+taken = { status = 200, contains = '"status":20' }
+free = { status = 200, contains = '"status":1,' }
+reviewed = "2026-12-22"
+side_effects = "none"

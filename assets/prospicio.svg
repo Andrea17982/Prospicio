@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="t">
+  <title id="t">Prospicio</title>
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2420"/>
+      <stop offset="1" stop-color="#15110e"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="64" y="64" width="896" height="896" rx="208"/></clipPath>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#ink)"/>
+  <g clip-path="url(#tile)" fill="#f7f3ec">
+    <path d="M350 362C362 246 398 186 446 186C474 186 490 206 512 206C534 206 550 186 578 186C626 186 662 246 674 362Z"/>
+    <path d="M196 418C300 382 724 382 828 418C850 426 850 456 826 460C660 486 364 486 198 460C174 456 174 426 196 418Z"/>
+    <path d="M176 980C176 818 250 742 372 706L346 648L424 668L512 812L600 668L678 648L652 706C774 742 848 818 848 980Z"/>
+    <path d="M512 846L470 980H554Z" fill="#15110e"/>
+  </g>
+  <g fill="none" stroke="#ef8f51" stroke-width="34">
+    <circle cx="410" cy="566" r="66"/>
+    <circle cx="614" cy="566" r="66"/>
+    <path d="M476 556C492 540 532 540 548 556" stroke-linecap="round"/>
+  </g>
+  <rect x="64.5" y="64.5" width="895" height="895" rx="207.5" fill="none" stroke="#fff" stroke-opacity=".08"/>
+</svg>

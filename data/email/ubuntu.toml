@@ -1,0 +1,7 @@
+name = "Ubuntu Keyserver"
+domain = "ubuntu.com"
+url = "https://keyserver.ubuntu.com/pks/lookup?op=index&options=mr&exact=on&search={email}"
+taken = { status = 200, contains = 'pub:' }
+free = { status = 404, contains = 'Not Found' }
+reviewed = "2026-12-22"
+side_effects = "none"

@@ -1,0 +1,389 @@
+//! Schermate con dati finti: `PROSPICIO_CAPTURE=<cartella>`. Non apre l'archivio e non usa la rete.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use prospicio_core::dates::{DAY, now};
+use prospicio_core::engine::{
+    BreachRow, CaseRow, Certainty, NewsletterRow, Primary, Reason, SiteRow, Snapshot, Summary, Way,
+};
+use prospicio_core::identity::{Identity, Kind};
+use prospicio_core::removal::cases::{Action, Case, CaseData, CaseKind, State};
+use prospicio_core::removal::catalog::{Difficulty, Entry};
+use prospicio_core::removal::templates::{Facts, draft};
+use prospicio_core::sources::Source;
+use prospicio_core::sources::breaches::Breach;
+use prospicio_core::store::{Newsletter, Ownership};
+use rust_glass::headless::Headless;
+use rust_glass::prelude::*;
+
+use crate::app::{Compose, PAGE_KEYS, Prospicio, Verify};
+use crate::pages::accounts;
+
+const EMAIL: &str = "maria.rossi@esempio.it";
+
+fn site(
+    name: &str,
+    ownership: Ownership,
+    certainty: Certainty,
+    sources: &[Source],
+    primary: Primary,
+) -> SiteRow {
+    let key = format!("{}.example", name.to_lowercase().replace(' ', "-"));
+    let reasons = sources
+        .iter()
+        .map(|s| Reason {
+            source: *s,
+            identity: Some(if *s == Source::Username { "mariarossi_" } else { EMAIL }.into()),
+            url: (*s == Source::Username).then(|| format!("https://{key}/mariarossi_")),
+        })
+        .collect();
+    let entry = Entry {
+        name: name.into(),
+        url: format!("https://{key}/account"),
+        url_it: None,
+        difficulty: if primary == Primary::Request { Difficulty::Hard } else { Difficulty::Easy },
+        notes: Some("Vai in Impostazioni, scegli Privacy e premi Elimina account.".into()),
+        notes_it: Some("Vai in Impostazioni, scegli Privacy e premi Elimina account.".into()),
+        email: Some(format!("privacy@{key}")),
+        domains: vec![key.clone()],
+    };
+    SiteRow {
+        name: name.into(),
+        reasons,
+        certainty,
+        ownership,
+        sensitive: false,
+        entry: Some(Arc::new(entry)),
+        deleted: primary == Primary::Nothing,
+        primary,
+        key,
+    }
+}
+
+fn case(id: i64, name: &str, kind: CaseKind, steps: &[(Action, i64)], recheckable: bool) -> CaseRow {
+    let key = format!("{}.example", name.to_lowercase().replace(' ', "-"));
+    let mut case = Case::new(key, kind, CaseData::default());
+    case.id = id;
+    let mut events = vec![(now() - 40 * DAY, State::Todo)];
+    for (action, days) in steps {
+        let at = now() - days * DAY;
+        case.apply(*action, at);
+        events.push((at, case.state));
+    }
+    case.tick(now());
+    CaseRow { case, name: name.into(), entry: None, recheckable, events }
+}
+
+pub fn snapshot() -> Snapshot {
+    use Certainty::{Certain, Likely, ToCheck};
+    use Ownership::{Mine, Unknown};
+    use Source::{Breach as Leak, Email, Mailbox, Passwords, Username};
+    let identity = |id, kind, value: &str, verified: bool| Identity {
+        id,
+        kind,
+        value: value.into(),
+        verified_at: verified.then_some(1),
+    };
+    let news = |name: &str, messages, way, receipt, left: bool| NewsletterRow {
+        item: Newsletter {
+            host: format!("news.{}.example", name.to_lowercase().replace(' ', "-")),
+            name: name.into(),
+            links: None,
+            messages,
+            last_seen: now(),
+            receipt,
+            left_at: left.then(now),
+        },
+        way,
+    };
+    let leak = |title: &str, date: &str, classes: &[&str]| BreachRow {
+        breach: Breach {
+            name: title.into(),
+            title: title.into(),
+            domain: String::new(),
+            date: date.into(),
+            classes: classes.iter().map(|c| c.to_string()).collect(),
+            sensitive: false,
+        },
+        emails: vec![EMAIL.into()],
+        site_key: Some("bottega-musicale.example".into()),
+    };
+    Snapshot {
+        identities: vec![
+            identity(1, Kind::Email, EMAIL, true),
+            identity(2, Kind::Email, "m.rossi@posta.example", false),
+            identity(3, Kind::Username, "mariarossi_", false),
+            identity(4, Kind::Name, "Maria Rossi", false),
+            identity(5, Kind::City, "Bari", false),
+        ],
+        verified: true,
+        mailboxes: vec![EMAIL.into()],
+        hibp_key: true,
+        sites: vec![
+            site("Forum del Vento", Unknown, ToCheck, &[Username], Primary::AskOwner),
+            site("Fotogramma", Unknown, ToCheck, &[Username], Primary::AskOwner),
+            site("Pixel Arena", Unknown, ToCheck, &[Username], Primary::AskOwner),
+            site("Ricette Lente", Unknown, ToCheck, &[Username], Primary::AskOwner),
+            site("Bottega Musicale", Mine, Certain, &[Passwords, Leak], Primary::Delete),
+            site("Treni e Viaggi", Mine, Certain, &[Mailbox], Primary::Request),
+            site("Lista Nozze", Mine, Certain, &[Passwords, Mailbox], Primary::Delete),
+            site("Corsi Aperti", Mine, Likely, &[Email], Primary::Follow(2)),
+            site("Vecchio Blog", Mine, Certain, &[Passwords, Username], Primary::Delete),
+            site("Album Condiviso", Mine, Certain, &[Mailbox], Primary::Request),
+            site("Mappe Libere", Mine, Certain, &[Username], Primary::Nothing),
+        ],
+        breaches: vec![
+            leak("Bottega Musicale", "2024-03-11", &["Email addresses", "Passwords", "Names"]),
+            leak("Quiz Lampo", "2021-07-02", &["Email addresses", "Usernames", "IP addresses"]),
+        ],
+        newsletters: vec![
+            news("Bottega Musicale", 214, Way::OneClick, false, false),
+            news("Offerte del Giorno", 167, Way::OneClick, false, false),
+            news("Treni e Viaggi", 58, Way::Mail, true, false),
+            news("Corsi Aperti", 41, Way::Page, false, false),
+            news("Ricette Lente", 23, Way::OneClick, false, true),
+        ],
+        cases: vec![
+            case(1, "Bottega Musicale", CaseKind::Delete, &[(Action::Start, 1)], false),
+            case(2, "Corsi Aperti", CaseKind::Delete, &[(Action::MarkSent, 9)], false),
+            case(3, "Quiz Lampo", CaseKind::Access, &[(Action::MarkSent, 36)], false),
+            case(4, "Vecchio Blog", CaseKind::Delete, &[(Action::Start, 5), (Action::SaysDone, 2)], true),
+            case(
+                5,
+                "Mappe Libere",
+                CaseKind::Delete,
+                &[(Action::Start, 20), (Action::SaysDone, 12), (Action::CheckGone, 12)],
+                true,
+            ),
+        ],
+        summary: Some(Summary { checked: 612, silent: 187, at: now(), complete: true }),
+        ..Snapshot::default()
+    }
+}
+
+fn write_bmp(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
+    let data = (w * h * 4) as usize;
+    let mut out = Vec::with_capacity(54 + data);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&(54 + data as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(w as i32).to_le_bytes());
+    out.extend_from_slice(&(-(h as i32)).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&32u16.to_le_bytes());
+    out.extend_from_slice(&[0; 24]);
+    for px in rgba.as_chunks::<4>().0.iter().take(data / 4) {
+        out.extend_from_slice(&[px[2], px[1], px[0], 255]);
+    }
+    std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+type Scene = (&'static str, fn(&mut Prospicio));
+
+pub fn capture(dir: &Path) -> Result<(), String> {
+    let scenes: [Scene; 6] = [
+        ("newsletter", |a| {
+            a.page = 1;
+            a.view.segment = accounts::NEWS;
+        }),
+        ("site", |a| {
+            a.page = 1;
+            a.site = Some("bottega-musicale.example".into());
+            a.site_open = true;
+        }),
+        ("compose", |a| {
+            a.page = 4;
+            let ids = [EMAIL.to_string()];
+            let facts = Facts {
+                site: "Treni e Viaggi",
+                identifiers: &ids,
+                name: "Maria Rossi",
+                page: None,
+                reminder_of: None,
+                english: false,
+            };
+            let draft = draft(CaseKind::Delete, &facts, "privacy@treni-e-viaggi.example");
+            a.compose =
+                Compose { open: true, case: 2, draft, from: Some(EMAIL.into()), ..Compose::default() };
+        }),
+        ("verify", |a| {
+            a.verify =
+                Verify { open: true, email: "maria@gmail.com".into(), remember: true, ..Verify::default() };
+        }),
+        ("settings", |a| a.settings_open = true),
+        ("empty", |a| a.snap = Arc::default()),
+    ];
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    for (w, h) in [(1120u32, 760u32), (860, 600)] {
+        for dark in [false, true] {
+            let mut head = Headless::new(w, h, 1.0)?;
+            let fresh = |page: usize| {
+                let mut app = Prospicio::new(page, None);
+                app.pinned = true;
+                app.prefs = crate::platform::Preferences { dark, ..Default::default() };
+                app.snap = Arc::new(snapshot());
+                app
+            };
+            let mode = if dark { "scuro" } else { "chiaro" };
+            let mut shot = |mut app: Prospicio, name: &str| {
+                app.setup(&mut head.ctx);
+                head.settle(&mut app, 3.0);
+                write_bmp(&dir.join(format!("{name}-{mode}-{w}.bmp")), w, h, &head.pixels())?;
+                // Chiude le finestre sovrapposte prima della scena successiva.
+                (app.site_open, app.settings_open) = (false, false);
+                (app.compose.open, app.verify.open) = (false, false);
+                head.settle(&mut app, 3.0);
+                Ok::<(), String>(())
+            };
+            for (page, key) in PAGE_KEYS.iter().enumerate() {
+                let mut app = fresh(page);
+                app.view.segment = if page == 1 { accounts::MINE } else { 0 };
+                shot(app, key)?;
+            }
+            for (name, prepare) in &scenes {
+                let mut app = fresh(0);
+                prepare(&mut app);
+                shot(app, name)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use prospicio_core::engine::{Config, start};
+    use prospicio_core::net::Net;
+    use prospicio_core::vault::MemoryVault;
+    use rust_glass::input::{Event, Key};
+
+    use super::*;
+
+    fn head() -> Option<Headless> {
+        let head = Headless::new(1120, 760, 1.0);
+        if head.is_err() {
+            eprintln!("nessuna GPU: prova dell'interfaccia saltata");
+        }
+        head.ok()
+    }
+
+    fn click(head: &mut Headless, app: &mut Prospicio, x: f32, y: f32) {
+        for event in [Event::PointerMoved(vec2(x, y)), Event::PointerDown, Event::PointerUp] {
+            head.step(app, 1.0 / 60.0, &[event]);
+        }
+        head.settle(app, 2.0);
+    }
+
+    fn wait(head: &mut Headless, app: &mut Prospicio, ready: impl Fn(&Prospicio) -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !ready(app) {
+            assert!(
+                Instant::now() < end,
+                "nessuna risposta dal motore: {} dati, campo «{}»",
+                app.snap.identities.len(),
+                app.view.input
+            );
+            std::thread::sleep(Duration::from_millis(10));
+            head.step(app, 1.0 / 60.0, &[]);
+        }
+        head.settle(app, 2.0);
+    }
+
+    #[test]
+    fn typing_adds_data_and_search_asks_for_verification() {
+        let Some(mut head) = head() else { return };
+        let dir = std::env::temp_dir().join(format!("prospicio-ui-{}", std::process::id()));
+        let config = Config {
+            dir: dir.clone(),
+            vault: Arc::new(MemoryVault::default()),
+            net: Net::loopback().unwrap(),
+            user_sites: vec![],
+            email_sites: vec![],
+            google: None,
+            wake: Arc::new(|| {}),
+        };
+        let mut app = Prospicio::new(0, Some(Box::new(move |_| start(config))));
+        app.pinned = true;
+        app.setup(&mut head.ctx);
+        head.settle(&mut app, 2.0);
+
+        click(&mut head, &mut app, 540.0, 153.0);
+        let text = "maria@esempio.it, mariarossi_, Maria Rossi, luca@esempio.it";
+        head.step(&mut app, 1.0 / 60.0, &[Event::Text(text.into())]);
+        click(&mut head, &mut app, 996.0, 153.0);
+        wait(&mut head, &mut app, |a| a.snap.identities.len() == 4);
+        assert!(app.view.input.is_empty());
+
+        // Invio funziona come il pulsante.
+        click(&mut head, &mut app, 540.0, 153.0);
+        head.step(&mut app, 1.0 / 60.0, &[Event::Text("secondo_nick".into())]);
+        head.step(&mut app, 1.0 / 60.0, &[Event::Key(Key::Enter)]);
+        wait(&mut head, &mut app, |a| a.snap.identities.len() == 5);
+
+        // Senza un'email verificata Cerca apre la verifica e non parte nulla.
+        click(&mut head, &mut app, 898.0, 707.0);
+        assert!(app.verify.open);
+        assert_eq!(app.verify.email, "maria@esempio.it");
+        assert!(!app.progress.running);
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rows_open_the_right_windows() {
+        let Some(mut head) = head() else { return };
+        let mut app = Prospicio::new(1, None);
+        app.pinned = true;
+        app.snap = Arc::new(snapshot());
+        app.view.segment = accounts::MINE;
+        app.setup(&mut head.ctx);
+        head.settle(&mut app, 2.0);
+
+        click(&mut head, &mut app, 1038.0, 270.0);
+        assert!(app.site_open);
+        assert_eq!(app.site.as_deref(), Some("bottega-musicale.example"));
+        app.site_open = false;
+        head.settle(&mut app, 2.0);
+
+        click(&mut head, &mut app, 987.0, 270.0);
+        assert_eq!(app.view.selected.len(), 1);
+
+        // Segui porta alla pratica del sito.
+        click(&mut head, &mut app, 1042.0, 444.0);
+        assert_eq!(app.page, 4);
+        assert_eq!(app.view.history, Some(2));
+    }
+
+    #[test]
+    fn long_lists_stay_within_a_frame() {
+        let Some(mut head) = head() else { return };
+        let mut app = Prospicio::new(1, None);
+        app.pinned = true;
+        let mut s = snapshot();
+        let model = s.sites[4].clone();
+        s.sites = (0..10_000)
+            .map(|i| {
+                let mut r = model.clone();
+                r.key = format!("sito-{i}.example");
+                r
+            })
+            .collect();
+        app.snap = Arc::new(s);
+        app.view.segment = accounts::MINE;
+        app.setup(&mut head.ctx);
+        head.settle(&mut app, 2.0);
+        head.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(600.0, 400.0))]);
+        let mut worst = 0f32;
+        for _ in 0..60 {
+            head.step(&mut app, 1.0 / 60.0, &[Event::Scroll(vec2(0.0, -400.0))]);
+            worst = worst.max(head.info.ui_ms);
+        }
+        eprintln!("10.000 righe: al massimo {worst:.2} ms per fotogramma");
+        assert!(worst < 100.0);
+    }
+}

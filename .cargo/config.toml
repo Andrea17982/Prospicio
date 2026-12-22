@@ -1,0 +1,4 @@
+# Runtime C incluso nell'eseguibile: nessun pacchetto Visual C++ da installare.
+# La destinazione resta x86-64 standard, perché le versioni pubblicate girano su PC diversi.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

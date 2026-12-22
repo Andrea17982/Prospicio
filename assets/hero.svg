@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="236" viewBox="0 0 1120 236" role="img" aria-label="Prospicio · Windows">
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".3">
+      <stop stop-color="#15110e"/>
+      <stop offset="1" stop-color="#33200f"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1120" height="236" rx="32"/></clipPath>
+    <style>
+      @keyframes giro { to { transform:rotate(360deg) } }
+      @keyframes via { 0%,55% { opacity:1 } 75%,100% { opacity:.12 } }
+      .sweep { animation:giro 9s linear infinite }
+      .dot { animation:via 9s ease-in-out infinite }
+      @media (prefers-reduced-motion: reduce) { .sweep,.dot { animation:none !important } }
+    </style>
+  </defs>
+  <g clip-path="url(#frame)">
+  <rect width="1120" height="236" fill="url(#bg)"/>
+  <g transform="translate(45 38) scale(.15625)">
+  <!-- icona -->
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2420"/>
+      <stop offset="1" stop-color="#15110e"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="64" y="64" width="896" height="896" rx="208"/></clipPath>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#ink)"/>
+  <g clip-path="url(#tile)" fill="#f7f3ec">
+    <path d="M350 362C362 246 398 186 446 186C474 186 490 206 512 206C534 206 550 186 578 186C626 186 662 246 674 362Z"/>
+    <path d="M196 418C300 382 724 382 828 418C850 426 850 456 826 460C660 486 364 486 198 460C174 456 174 426 196 418Z"/>
+    <path d="M176 980C176 818 250 742 372 706L346 648L424 668L512 812L600 668L678 648L652 706C774 742 848 818 848 980Z"/>
+    <path d="M512 846L470 980H554Z" fill="#15110e"/>
+  </g>
+  <g fill="none" stroke="#ef8f51" stroke-width="34">
+    <circle cx="410" cy="566" r="66"/>
+    <circle cx="614" cy="566" r="66"/>
+    <path d="M476 556C492 540 532 540 548 556" stroke-linecap="round"/>
+  </g>
+  <rect x="64.5" y="64.5" width="895" height="895" rx="207.5" fill="none" stroke="#fff" stroke-opacity=".08"/>
+  <!-- /icona -->
+  </g>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="231" y="129" font-size="82" font-weight="700" letter-spacing="-3" fill="#f7f3ec">Prospicio</text>
+    <text x="237" y="172" font-size="22" font-weight="600" letter-spacing="3" fill="#ef8f51">WINDOWS  ·  1.0.0</text>
+  </g>
+  <g transform="translate(882 118)" fill="none" stroke="#ef8f51">
+    <circle r="45" stroke-opacity=".6" stroke-width="2"/>
+    <circle r="93" stroke-opacity=".42" stroke-width="2"/>
+    <circle r="141" stroke-opacity=".28" stroke-width="2"/>
+    <circle r="189" stroke-opacity=".18" stroke-width="2"/>
+    <circle r="237" stroke-opacity=".1" stroke-width="2"/>
+    <g class="sweep"><path d="M0 0L-60 -181A191 191 0 0 1 0 -191Z" fill="#ef8f51" fill-opacity=".16" stroke="none"/><path d="M0 0V-191" stroke-width="3" stroke-linecap="round"/></g>
+    <g fill="#f7f3ec" stroke="none">
+      <circle class="dot" cx="66" cy="-66" r="8"/>
+      <circle class="dot" cx="128" cy="40" r="7" style="animation-delay:2.2s"/>
+      <circle class="dot" cx="-36" cy="84" r="8" style="animation-delay:4.5s"/>
+      <circle class="dot" cx="-136" cy="-30" r="6" style="animation-delay:6.7s"/>
+    </g>
+    <circle r="13" stroke="none" fill="#ef8f51"/>
+  </g>
+  </g>
+</svg>

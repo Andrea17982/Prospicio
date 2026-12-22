@@ -1,0 +1,7 @@
+name = "keys.openpgp.org"
+domain = "openpgp.org"
+url = "https://keys.openpgp.org/vks/v1/by-email/{email}"
+taken = { status = 200, contains = 'BEGIN PGP PUBLIC KEY' }
+free = { status = 404, contains = 'No key found' }
+reviewed = "2026-12-22"
+side_effects = "none"

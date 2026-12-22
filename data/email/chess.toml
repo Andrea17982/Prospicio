@@ -1,0 +1,7 @@
+name = "Chess.com"
+domain = "chess.com"
+url = "https://www.chess.com/callback/email/available?email={email}"
+taken = { status = 226, contains = 'Email In Use' }
+free = { status = 200, contains = '"isEmailAvailable":true' }
+reviewed = "2026-12-22"
+side_effects = "none"

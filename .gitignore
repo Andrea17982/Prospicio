@@ -1,0 +1,9 @@
+/target/
+/capture/
+/dist/
+*.db
+*.db-*
+*.csv
+*.eml
+*.pdb
+HANDOFF.local.md

@@ -1,0 +1,7 @@
+name = "Gravatar"
+domain = "gravatar.com"
+url = "https://gravatar.com/{sha256}.json"
+taken = { status = 200, contains = '"entry"' }
+free = { status = 404, contains = 'User not found' }
+reviewed = "2026-12-22"
+side_effects = "none"

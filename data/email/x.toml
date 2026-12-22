@@ -1,0 +1,7 @@
+name = "X"
+domain = "x.com"
+url = "https://api.x.com/i/users/email_available.json?email={email}"
+taken = { status = 200, contains = '"taken":true' }
+free = { status = 200, contains = '"taken":false' }
+reviewed = "2026-12-22"
+side_effects = "none"

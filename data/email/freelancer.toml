@@ -1,0 +1,8 @@
+name = "Freelancer"
+domain = "freelancer.com"
+url = "https://www.freelancer.com/api/users/0.1/users/check?compact=true&new_errors=true"
+body = '{"user":{"email":"{email}"}}'
+taken = { status = 409, contains = 'EMAIL_ALREADY_IN_USE' }
+free = { status = 200, contains = '"status":"success"' }
+reviewed = "2026-12-22"
+side_effects = "none"

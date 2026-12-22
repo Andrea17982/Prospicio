@@ -1,0 +1,22 @@
+[package]
+name = "prospicio-app"
+description = "Prospicio: trova i tuoi account e ti aiuta a cancellarli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "prospicio"
+path = "src/main.rs"
+
+[dependencies]
+prospicio-core = { path = "../prospicio-core" }
+rust-glass = "=0.4.0"
+zeroize = "1.9"
+rfd = { version = "0.17", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Accessibility"] }
