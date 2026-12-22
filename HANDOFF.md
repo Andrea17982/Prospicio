@@ -59,3 +59,7 @@ Scheda ricostruita: circa 2,5 secondi con un'email di prova.
 Provare il percorso completo con una casella reale: verifica, newsletter, disiscrizione, invio di una richiesta a un proprio indirizzo.
 
 Mai dati personali o risultati di ricerche reali in questo file.
+
+## Documentazione GitHub · 22 dicembre 2026
+
+README in inglese e README.it.md in italiano, con schermate di esempio per tema chiaro e scuro. Il titolo animato in docs/readme è separato dagli asset dell’app.
