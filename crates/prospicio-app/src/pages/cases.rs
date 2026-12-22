@@ -8,7 +8,7 @@ use super::Page;
 use crate::app::Act;
 use crate::i18n::Text;
 use crate::theme::Ink;
-use crate::widgets::{empty, page_title, row};
+use crate::widgets::{GUTTER, columns, empty, page_title, row};
 
 pub fn state_name(t: &Text, state: State) -> &'static str {
     match state {
@@ -98,6 +98,9 @@ fn menu(ui: &mut Ui, t: &'static Text, c: &CaseRow, history: bool, acts: &mut Ve
         }
         items.push((Icon::Close, t.they_refused, act(Action::Refused)));
     }
+    if !c.unsent.is_empty() {
+        items.push((Icon::Mail, t.send_rest, Act::Compose(id)));
+    }
     if state == State::ToVerify && c.recheckable {
         items.push((Icon::Check, t.confirm_gone, act(Action::ConfirmDone)));
     }
@@ -132,50 +135,66 @@ pub fn show(ui: &mut Ui, p: Page) {
         return;
     }
     let today = now();
-    for (title, group) in
+    let groups: Vec<(&str, Group, Vec<&CaseRow>)> =
         [(t.your_turn, Group::YourTurn), (t.waiting, Group::Waiting), (t.closed, Group::Closed)]
-    {
-        let list: Vec<&CaseRow> = s.cases.iter().filter(|c| c.case.state.group() == group).collect();
-        if list.is_empty() {
-            continue;
-        }
-        section(ui, &format!("{title} · {}", list.len()), |ui| {
-            ui.spacing = 0.0;
-            for (n, c) in list.into_iter().enumerate() {
-                if n > 0 {
-                    ui.separator();
-                }
-                let head = format!("{} · {}", c.name, kind_name(t, c.case.kind));
-                let mut detail = next_step(t, c);
-                if group != Group::Closed {
-                    detail = format!("{} · {detail}", state_name(t, c.case.state));
-                }
-                if group == Group::Waiting {
-                    detail.push_str(&format!(" {} {}", c.case.days_left(today), t.days_left));
-                }
-                let open = view.history == Some(c.case.id);
-                let main = main_button(t, c);
-                let more = ui.ctx.measure(t.more, 14.0, Weight::Semibold).x + 40.0;
-                let trailing = more
-                    + main.as_ref().map_or(0.0, |m| ui.ctx.measure(m.0, 14.0, Weight::Semibold).x + 48.0);
-                row(ui, ("case", c.case.id), Some(look(ink, c.case.state)), &head, &detail, trailing, |ui| {
-                    if let Some((label, act)) = main
-                        && ui.add(Button::new(label)).clicked()
-                    {
-                        acts.push(act);
-                    }
-                    menu(ui, t, c, open, acts);
-                });
-                if open {
-                    ui.label(&next_step(t, c));
-                    ui.space(4.0);
-                    for (at, state) in &c.events {
-                        ui.caption(&format!("{}   {}", date_text(*at), state_name(t, *state)));
-                        ui.space(4.0);
-                    }
-                    ui.space(8.0);
-                }
+            .into_iter()
+            .map(|(title, g)| (title, g, s.cases.iter().filter(|c| c.case.state.group() == g).collect()))
+            .filter(|(_, _, list): &(_, _, Vec<_>)| !list.is_empty())
+            .collect();
+    // In due colonne il primo gruppo sta a sinistra e gli altri a destra.
+    let n = columns(ui).min(groups.len());
+    ui.grid(n, GUTTER, |ui, column| {
+        for (index, (title, group, list)) in groups.iter().enumerate() {
+            if index.min(n - 1) != column {
+                continue;
             }
-        });
-    }
+            let group = *group;
+            section(ui, &format!("{title} · {}", list.len()), |ui| {
+                ui.spacing = 0.0;
+                for (n, c) in list.iter().copied().enumerate() {
+                    if n > 0 {
+                        ui.separator();
+                    }
+                    let head = format!("{} · {}", c.name, kind_name(t, c.case.kind));
+                    let mut detail = next_step(t, c);
+                    if group != Group::Closed {
+                        detail = format!("{} · {detail}", state_name(t, c.case.state));
+                    }
+                    if group == Group::Waiting {
+                        detail.push_str(&format!(" {} {}", c.case.days_left(today), t.days_left));
+                    }
+                    let open = view.history == Some(c.case.id);
+                    let main = main_button(t, c);
+                    let more = ui.ctx.measure(t.more, 14.0, Weight::Semibold).x + 40.0;
+                    let trailing = more
+                        + main.as_ref().map_or(0.0, |m| ui.ctx.measure(m.0, 14.0, Weight::Semibold).x + 48.0);
+                    row(
+                        ui,
+                        ("case", c.case.id),
+                        Some(look(ink, c.case.state)),
+                        &head,
+                        &detail,
+                        trailing,
+                        |ui| {
+                            if let Some((label, act)) = main
+                                && ui.add(Button::new(label)).clicked()
+                            {
+                                acts.push(act);
+                            }
+                            menu(ui, t, c, open, acts);
+                        },
+                    );
+                    if open {
+                        ui.label(&next_step(t, c));
+                        ui.space(4.0);
+                        for (at, state) in &c.events {
+                            ui.caption(&format!("{}   {}", date_text(*at), state_name(t, *state)));
+                            ui.space(4.0);
+                        }
+                        ui.space(8.0);
+                    }
+                }
+            });
+        }
+    });
 }

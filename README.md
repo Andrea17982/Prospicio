@@ -25,15 +25,14 @@ L'eseguibile non è firmato: Windows può mostrare un avviso. Scegli **Ulteriori
 | Un account che devi chiudere tu | apre la pagina giusta tra oltre 2.600 siti e mostra i passaggi |
 | Un sito guasto o senza contatti | ti dice cosa non va e cosa puoi ancora provare |
 | Una newsletter | ti disiscrive con un clic, anche da tutte insieme |
-| Una pagina che parla di te | prepara la richiesta al sito e ti guida alla rimozione da Google |
 
-La prima richiesta la rivedi per intero. Poi puoi scegliere di farle partire subito quando premi **Elimina**.
+Se un sito è collegato a più email, la richiesta le elenca tutte e parte da ogni casella che hai collegato. La prima la rivedi per intero. Poi puoi scegliere di farle partire subito quando premi **Elimina**.
 
 Dopo l'invio segue le scadenze, prepara il sollecito e controlla se il profilo è sparito davvero.
 
 ## Dove cerca
 
-Username su oltre 600 siti pubblici, password salvate esportate dal browser, casella di posta, violazioni note ed email registrate. Per nome, telefono e indirizzo prepara le ricerche e le apri tu nel browser.
+Username su oltre 600 siti pubblici, password salvate esportate dal browser, casella di posta, violazioni note ed email registrate. Nome, telefono e indirizzo non vengono mai cercati.
 
 Nessun programma trova tutto: a fine ricerca vedi anche quanti siti non hanno risposto.
 

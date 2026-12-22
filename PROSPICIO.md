@@ -38,7 +38,6 @@ Inserisci i tuoi dati, premi **Cerca**, ottieni un elenco leggibile. Per ogni vo
 | C'è una pagina di cancellazione | **Elimina** | Apre la pagina giusta e mostra i passaggi |
 | Il sito accetta richieste via email | **Richiedi** | Prepara l'email, che rivedi e invii tu |
 | La cancellazione non è prevista | **Come fare** | Spiega cosa si può fare: svuotare il profilo, disattivarlo, scrivere al titolare |
-| È una pagina web che parla di te | **Rimuovi** | Guida verso il sito e verso la rimozione dai risultati di Google |
 
 ### 1.2 Cosa vuol dire "trovare tutto"
 
@@ -66,12 +65,12 @@ Non obiettivi:
 Questi vincoli prevalgono su qualsiasi altra parte del documento.
 
 1. **Solo i tuoi dati.** Un'installazione contiene un solo profilo. La ricerca si sblocca dopo aver verificato di possedere almeno un'email (6.2). Nessun limite al numero di email, username, nomi e numeri: decisione del 22 dicembre 2026.
-2. **Nome, telefono e indirizzo non vengono mai cercati in automatico.** Servono a preparare ricerche che apri tu nel browser e a compilare le tue richieste. Prospicio non raccoglie risultati per nome e non costruisce profili di persone.
+2. **Nome, telefono e indirizzo non vengono mai cercati in automatico.** Servono al confronto nella Scheda ricostruita e il nome firma le tue richieste. Prospicio non raccoglie risultati per nome e non costruisce profili di persone.
 3. **Niente raccolta di contenuti.** Di un account trovato si salvano sito, indirizzo della pagina, fonte e data. Mai foto, biografie, contatti, follower o collegamenti tra profili. Unica eccezione, la **Scheda ricostruita**: legge i campi pubblici dei soli profili che la persona ha dimostrato essere suoi (email verificata, account collegati su Gravatar o Keybase, commit GitHub fatti con quell'email, codice nel profilo). Serve almeno un'email verificata; nome, telefono, città e indirizzo si usano solo per il confronto sul PC. Legge anche i tipi di dato usciti nelle violazioni delle sue email verificate. Di un profilo non confermato mostra solo che esiste. Resta in memoria e non usa mai archivi rubati: decisione del 22 dicembre 2026.
 4. **Nessun effetto collaterale durante la ricerca.** Vietato qualsiasi controllo che invii email o SMS, avvii un recupero password, crei un account o conti come tentativo di accesso.
 5. **Nessuna elusione.** Niente proxy, rotazione IP, imitazione dell'impronta TLS di un browser o risoluzione di CAPTCHA. User-Agent onesto: `Prospicio/<versione> (+URL del repository)`. Un sito che blocca diventa "Non verificabile".
 6. **Le password non entrano mai nell'app.** L'importazione da file legge solo sito e nome utente (5.2).
-7. **Nessun invio senza consenso.** La prima richiesta viene mostrata per intero. Chi lo sceglie può far partire le successive premendo **Elimina**, solo verso un indirizzo privacy del catalogo o pubblicato dallo stesso sito; negli altri casi il testo viene mostrato. Senza una casella collegata si usa il proprio programma di posta: decisione del 22 dicembre 2026.
+7. **Nessun invio senza consenso.** La prima richiesta viene mostrata per intero. Chi lo sceglie può far partire le successive premendo **Elimina**, solo verso un indirizzo privacy del catalogo o pubblicato dallo stesso sito; negli altri casi il testo viene mostrato. Una cancellazione parte da tutte le caselle collegate al sito, con lo stesso testo. Senza una casella collegata si usa il proprio programma di posta: decisione del 22 dicembre 2026.
 8. **Nessun falso successo.** "Richiesta inviata" lo dichiari tu, oppure lo conferma il server di posta che ha accettato il messaggio. "Cancellato" appare solo dopo una verifica o una tua conferma, e l'interfaccia distingue i due casi.
 9. **Categorie delicate protette.** I siti per adulti, di incontri, di salute e di politica sono esclusi dalla ricerca predefinita. Se li attivi, i risultati restano nascosti finché non premi **Mostra**.
 10. **Mai allegare documenti d'identità in automatico.** Se un sito li chiede, Prospicio spiega come limitare i dati e lascia decidere te.
@@ -95,7 +94,7 @@ Barra laterale in vetro come in Tergo, cinque voci:
 | `search` | `Search` | Cerca | Dati inseriti, fonti, avvio e avanzamento |
 | `accounts` | `User` | Account | Tutto ciò che è stato trovato |
 | `breaches` | `Warning` | Violazioni | Fughe di dati che ti riguardano |
-| `web` | `Link` | Sul web | Pagine e ricerche per nome, telefono, indirizzo |
+| `dossier` | `Eye` | Scheda ricostruita | Cosa si legge online su di te, solo dai profili tuoi |
 | `cases` | `Layers` | Pratiche | Richieste in corso, scadenze, esiti |
 
 Impostazioni dal pulsante `Gear` in fondo alla barra laterale, in un `modal`.
@@ -112,7 +111,8 @@ Il primo risultato compare appena arriva, senza aspettare la fine.
 ### 3.4 Pagina Cerca
 
 - Scheda "I tuoi dati" con righe in stile Impostazioni e pulsante **Aggiungi**. Tipi ammessi: email, username, nome e cognome, soprannome, telefono, città, indirizzo, sito personale, nota libera.
-- Accanto a ogni dato, una frase dice **come viene usato**. Esempio per il telefono: "Usato solo nelle ricerche che apri tu e nelle tue richieste."
+- I dati sono raccolti in gruppi: email, username, telefoni, nomi, luoghi, siti, note. Ogni gruppo si apre e si chiude dal titolo e si può nascondere dal menu. La scelta resta salvata.
+- Sotto il titolo di ogni gruppo, una frase dice **come viene usato**. Esempio per il telefono: "Solo per il confronto nella Scheda ricostruita."
 - Scheda "Dove cercare" con interruttori: Username, Email, Violazioni, Password salvate, Casella di posta.
 - Durante la ricerca: barra di avanzamento, contatore dei trovati, **Ferma**. I risultati già arrivati restano.
 
@@ -290,7 +290,6 @@ Ogni fonte implementa la stessa interfaccia e può fallire senza bloccare le alt
 | Violazioni | Servizi da cui sono usciti i tuoi dati | Alta | M3 |
 | Email registrata | Siti che dichiarano l'email già in uso | Media | M4 |
 | Casella di posta | Iscrizioni, newsletter, ricevute | Alta se la posta è conservata | M5 |
-| Ricerche guidate | Pagine con nome, telefono, indirizzo | Le valuti tu | M3 |
 
 La prima fonte è quella con il miglior rapporto tra risultati e lavoro. È anche adatta a chi tiene la casella molto pulita, caso in cui la posta trova poco.
 
@@ -381,22 +380,6 @@ Non esiste un controllo diretto. Prospicio offre tre strumenti concreti:
 1. **Chiedi l'origine**: richiesta di accesso (art. 15 GDPR) per sapere da dove arrivano i dati e a chi sono stati comunicati (8.4).
 2. **Indizi**: se un'email risulta in una violazione, lo mostra. Va scritto chiaramente che una fuga di dati e una vendita sono cose diverse.
 3. **Alias per il futuro**: suggerisce indirizzi come `nome+negozio@gmail.com`. Se arriva spam su quell'alias, hai un forte indizio sull'origine. Non tutti i siti accettano il `+`.
-
-### 5.8 Ricerche guidate
-
-Pagina **Sul web**. Prospicio prepara le ricerche e le apre nel browser, non legge i risultati:
-
-- `"Nome Cognome"` da solo, con città, con username;
-- numero di telefono nei formati più comuni;
-- email tra virgolette.
-
-Prima di aprire, l'app avvisa che i dati compariranno nell'indirizzo della ricerca e nella cronologia del browser.
-
-Accanto:
-
-- **Risultati su di te** di Google. Le fonti consultate non concordano sulla disponibilità in Italia: prevedi come alternativa la normale pagina di rimozione di Google.
-- **Registro pubblico delle opposizioni**, contro le chiamate commerciali: https://registrodelleopposizioni.it
-- **Aggiungi una pagina**: incolli il link trovato e nasce una pratica di rimozione.
 
 ---
 
@@ -784,7 +767,7 @@ Motore di rete, WhatsMyName, controllo dei falsi positivi, "È mio / Non è mio"
 
 ### M3: pratiche, violazioni e web
 
-Stati, scadenze, modelli, email, Have I Been Pwned, ricerche guidate, rimozione di pagine.
+Stati, scadenze, modelli, email, Have I Been Pwned.
 
 **Fatto quando**: una pratica percorre tutti gli stati, compresi scadenza e proroga, senza mai dichiarare una cancellazione non verificata.
 

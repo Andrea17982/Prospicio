@@ -235,7 +235,8 @@ struct Bench {
     progress: Progress,
     notices: Vec<Notice>,
     planned: Vec<(Plan, bool)>,
-    sent: Vec<bool>,
+    /// Per ogni tentativo, le caselle riuscite e quelle no.
+    sent: Vec<(Vec<String>, Vec<String>)>,
 }
 
 fn boot(name: &str, sites: Vec<Site>, vault: Arc<MemoryVault>, verified: bool) -> Bench {
@@ -279,7 +280,7 @@ impl Bench {
                 Ok(Event::Progress(p)) => self.progress = p,
                 Ok(Event::Notice(n)) => self.notices.push(n),
                 Ok(Event::Planned { plan, sending, .. }) => self.planned.push((plan, sending)),
-                Ok(Event::MailSent { result, .. }) => self.sent.push(result.is_ok()),
+                Ok(Event::MailSent { sent, failed, .. }) => self.sent.push((sent, failed)),
                 _ => {}
             }
         }
@@ -470,7 +471,7 @@ async fn sends_alone_only_after_consent_and_never_claims_a_failed_send() {
     b.handle.send(Command::Delete(key.clone()));
     b.handle.send(Command::Delete(key));
     b.until("tentativo", |b| b.sent.len() == 1);
-    assert_eq!(b.sent, [false]);
+    assert_eq!(b.sent, [(vec![], vec!["prova@esempio.it".to_string()])]);
     assert_eq!(b.planned.len(), 3, "due clic, un solo tentativo");
     assert_eq!(b.snapshot.cases.len(), 1);
     assert_eq!(b.snapshot.cases[0].case.state, State::Todo);

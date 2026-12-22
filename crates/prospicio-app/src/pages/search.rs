@@ -1,11 +1,12 @@
-use prospicio_core::engine::{Command, Snapshot};
-use prospicio_core::identity::{Kind, parse_many};
+use prospicio_core::engine::{Command, Groups, Snapshot};
+use prospicio_core::identity::{Identity, Kind, parse_many};
 use rust_glass::prelude::*;
 
 use super::Page;
 use crate::app::Act;
 use crate::i18n::Text;
-use crate::widgets::{Solid, page_title, quiet, row, toggle_row};
+use crate::theme::Ink;
+use crate::widgets::{GUTTER, Group, Solid, columns, group, item, page_title, quiet, row, toggle_row};
 
 pub fn kind_name(t: &Text, kind: Kind) -> &'static str {
     match kind {
@@ -33,14 +34,35 @@ fn kind_icon(kind: Kind) -> Icon {
     }
 }
 
-fn usage(t: &Text, kind: Kind, verified: bool) -> &'static str {
-    match kind {
-        Kind::Email if verified => t.use_verified,
-        Kind::Email => t.use_email,
-        Kind::Username => t.use_username,
-        Kind::Name => t.use_name,
-        Kind::Note | Kind::Site => t.use_note,
-        _ => t.use_other,
+/// Tipi di dato mostrati insieme. Il primo dà il nome al gruppo nelle preferenze.
+const GROUPS: [&[Kind]; 7] = [
+    &[Kind::Email],
+    &[Kind::Username],
+    &[Kind::Phone],
+    &[Kind::Name, Kind::Nickname],
+    &[Kind::City, Kind::Address],
+    &[Kind::Site],
+    &[Kind::Note],
+];
+
+/// Titolo del gruppo e a cosa servono i suoi dati.
+fn group_text(t: &Text, group: Kind) -> (&'static str, &'static str) {
+    match group {
+        Kind::Email => (t.kind_email, t.use_email),
+        Kind::Username => (t.kind_username, t.use_username),
+        Kind::Name | Kind::Nickname => (t.grp_names, t.use_name),
+        Kind::Phone => (t.grp_phones, t.use_other),
+        Kind::City | Kind::Address => (t.grp_places, t.use_other),
+        Kind::Site => (t.grp_sites, t.use_note),
+        Kind::Note => (t.grp_notes, t.use_note),
+    }
+}
+
+fn flip(list: &mut Vec<Kind>, kind: Kind) {
+    if list.contains(&kind) {
+        list.retain(|k| *k != kind);
+    } else {
+        list.push(kind);
     }
 }
 
@@ -88,45 +110,33 @@ pub fn show(ui: &mut Ui, p: Page) {
                 acts.push(Act::Toast(Icon::Warning, format!("{}: {}", t.n_bad, bad.join(", "))));
             }
             if !ok.is_empty() {
+                // Un dato appena aggiunto si deve vedere.
+                let mut groups = s.groups.clone();
+                let added = |g: &Kind| {
+                    GROUPS.iter().any(|kinds| kinds[0] == *g && ok.iter().any(|(k, _)| kinds.contains(k)))
+                };
+                groups.closed.retain(|g| !added(g));
+                groups.hidden.retain(|g| !added(g));
+                if groups != s.groups {
+                    acts.push(Act::Send(Command::SetGroups(groups)));
+                }
                 acts.push(Act::Send(Command::AddIdentities(ok)));
             }
         }
     });
 
-    section(ui, t.your_data, |ui| {
-        ui.spacing = 0.0;
-        if s.identities.is_empty() {
-            ui.space(8.0);
-            ui.secondary(t.no_data);
+    let n = columns(ui);
+    ui.grid(n, GUTTER, |ui, i| {
+        if i == 0 {
+            ui.card(|ui| data(ui, s, t, ink, acts));
         }
-        for (n, i) in s.identities.iter().enumerate() {
-            if n > 0 {
-                ui.separator();
-            }
-            let verified = i.verified_at.is_some();
-            let color = if verified { ink.success } else { ink.accent };
-            let icon = if verified { Icon::Check } else { kind_icon(i.kind) };
-            let can_verify = i.kind == Kind::Email && !verified;
-            let trailing = if can_verify { 210.0 } else { 90.0 };
-            row(
-                ui,
-                ("id", i.id),
-                Some((icon, color)),
-                &i.value,
-                usage(t, i.kind, verified),
-                trailing,
-                |ui| {
-                    if can_verify && ui.add(quiet(t.verify)).clicked() {
-                        acts.push(Act::Verify(i.value.clone()));
-                    }
-                    if ui.add(quiet(t.remove)).clicked() {
-                        acts.push(Act::Send(Command::RemoveIdentity(i.id)));
-                    }
-                },
-            );
+        if i + 1 == n {
+            places(ui, s, t, ink, acts);
         }
     });
+}
 
+fn places(ui: &mut Ui, s: &Snapshot, t: &Text, ink: &Ink, acts: &mut Vec<Act>) {
     section(ui, t.places, |ui| {
         ui.spacing = 0.0;
         let mut e = s.enabled;
@@ -155,6 +165,104 @@ pub fn show(ui: &mut Ui, p: Page) {
         });
         if e != s.enabled {
             acts.push(Act::Send(Command::SetEnabled(e)));
+        }
+    });
+}
+
+/// I dati inseriti, raccolti in gruppi che si possono chiudere o nascondere.
+fn data(ui: &mut Ui, s: &Snapshot, t: &Text, ink: &Ink, acts: &mut Vec<Act>) {
+    let present: Vec<(Kind, Vec<&Identity>)> = GROUPS
+        .iter()
+        .map(|kinds| (kinds[0], s.identities.iter().filter(|i| kinds.contains(&i.kind)).collect()))
+        .filter(|(_, list): &(Kind, Vec<&Identity>)| !list.is_empty())
+        .collect();
+    let mut groups = s.groups.clone();
+    ui.horizontal(|ui| {
+        let width = ui.available_width() - 50.0;
+        ui.vertical(width, |ui| {
+            let style = TextStyle::new(ui.ctx.theme.body_size + 1.0).weight(Weight::Semibold);
+            let color = ui.surface.text_color();
+            ui.styled_text(t.your_data, style, color);
+        });
+        if !present.is_empty() {
+            menu(ui, t, &present, &mut groups);
+        }
+    });
+    ui.spacing = 0.0;
+    if present.is_empty() {
+        ui.secondary(t.no_data);
+    }
+    let mut first = true;
+    for (kind, list) in &present {
+        if s.groups.hidden.contains(kind) {
+            continue;
+        }
+        if !std::mem::take(&mut first) {
+            ui.separator();
+        }
+        let (title, detail) = group_text(t, *kind);
+        let look = Group { icon: (kind_icon(*kind), ink.accent), title, detail, count: list.len() };
+        let open = !s.groups.closed.contains(kind);
+        let pressed = group(ui, kind.key(), open, look, |ui| {
+            for i in list {
+                entry(ui, t, ink, i, acts);
+            }
+        });
+        if pressed {
+            flip(&mut groups.closed, *kind);
+        }
+    }
+    let hidden = present.iter().filter(|(k, _)| s.groups.hidden.contains(k));
+    let hidden: Vec<&str> = hidden.map(|(k, _)| group_text(t, *k).0).collect();
+    if !hidden.is_empty() {
+        ui.space(8.0);
+        ui.caption(&format!("{} {}", t.groups_hidden, hidden.join(", ")));
+    }
+    if groups != s.groups {
+        acts.push(Act::Send(Command::SetGroups(groups)));
+    }
+}
+
+fn menu(ui: &mut Ui, t: &Text, present: &[(Kind, Vec<&Identity>)], groups: &mut Groups) {
+    let mut done = false;
+    let button = MenuButton::new("").icon(Icon::Sliders).menu_width(260.0).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.space(12.0);
+            ui.caption(t.groups);
+        });
+        for (kind, _) in present {
+            let shown = !groups.hidden.contains(kind);
+            let item = MenuItem::new(group_text(t, *kind).0).icon(kind_icon(*kind)).checked(shown);
+            if ui.add(item).clicked() {
+                flip(&mut groups.hidden, *kind);
+            }
+        }
+        ui.separator();
+        if ui.add(MenuItem::new(t.open_all)).clicked() {
+            groups.closed.clear();
+            done = true;
+        }
+        if ui.add(MenuItem::new(t.close_all)).clicked() {
+            groups.closed = present.iter().map(|(k, _)| *k).collect();
+            done = true;
+        }
+    });
+    ui.ctx.access_label(button.id, t.groups);
+    if done {
+        ui.ctx.set_popup(button.id, false);
+    }
+}
+
+fn entry(ui: &mut Ui, t: &Text, ink: &Ink, i: &Identity, acts: &mut Vec<Act>) {
+    let email = i.kind == Kind::Email;
+    item(ui, i.id, &i.value, if email { 210.0 } else { 90.0 }, |ui| {
+        if email && i.verified_at.is_some() {
+            ui.styled_text(t.form_verified, TextStyle::new(12.5), ink.success);
+        } else if email && ui.add(quiet(t.verify)).clicked() {
+            acts.push(Act::Verify(i.value.clone()));
+        }
+        if ui.add(quiet(t.remove)).clicked() {
+            acts.push(Act::Send(Command::RemoveIdentity(i.id)));
         }
     });
 }

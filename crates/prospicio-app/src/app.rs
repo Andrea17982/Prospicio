@@ -24,12 +24,12 @@ use crate::pages::dossier::{Form, Slot};
 use crate::pages::{self, Page, accounts};
 use crate::platform::{Preferences, open_link, preferences};
 use crate::theme::{self, Ink};
-use crate::widgets::{action_bar, danger, primary, quiet};
+use crate::widgets::{action_bar, content_width, danger, primary, quiet};
 
-pub const PAGE_KEYS: [&str; 6] = ["search", "accounts", "breaches", "web", "dossier", "cases"];
+pub const PAGE_KEYS: [&str; 5] = ["search", "accounts", "breaches", "dossier", "cases"];
 const SEARCH: usize = 0;
 const ACCOUNTS: usize = 1;
-const CASES: usize = 5;
+const CASES: usize = 4;
 pub const ICON_RGBA: &[u8] = include_bytes!("../../../assets/prospicio.rgba");
 
 /// Ciò che una pagina chiede di fare.
@@ -43,8 +43,6 @@ pub enum Act {
     Compose(i64),
     History(i64, bool),
     Open(String),
-    /// Ricerca con dati personali nell'indirizzo: la prima volta chiede conferma.
-    OpenSearch(String),
     Rebuild,
     PickCsv,
     Settings,
@@ -61,8 +59,6 @@ pub struct View {
     pub filter: String,
     pub selected: HashSet<String>,
     pub revealed: HashSet<String>,
-    pub engine: usize,
-    pub page_url: String,
     pub history: Option<i64>,
     /// Scheda ricostruita: resta solo in memoria.
     pub dossier: Option<Arc<Dossier>>,
@@ -91,7 +87,8 @@ pub struct Compose {
     pub case: i64,
     pub draft: Draft,
     pub language: usize,
-    pub from: Option<String>,
+    pub from: Vec<String>,
+    pub missing: Vec<String>,
     pub busy: bool,
     pub failed: bool,
 }
@@ -102,7 +99,6 @@ struct Confirm {
     button: &'static str,
     destructive: bool,
     acts: Vec<Act>,
-    search_warning: bool,
 }
 
 enum After {
@@ -145,7 +141,6 @@ pub struct Prospicio {
     send_failed: Option<i64>,
     csv: (usize, usize),
     csv_open: bool,
-    search_warned: bool,
     files: (Sender<Picked>, Receiver<Picked>),
     logo: Option<ImageId>,
     pub prefs: Preferences,
@@ -245,7 +240,6 @@ impl Prospicio {
             send_failed: None,
             csv: (0, 0),
             csv_open: false,
-            search_warned: false,
             files: channel(),
             logo: None,
             prefs: preferences(),
@@ -310,7 +304,7 @@ impl Prospicio {
                     }
                     Some(After::Compose) | None => self.prepare(id),
                 },
-                Event::DraftReady { case, mut draft, english, from } => {
+                Event::DraftReady { case, mut draft, english, from, missing } => {
                     // Cambiare lingua rigenera il testo ma conserva il destinatario scritto a mano.
                     let old = &self.compose;
                     if old.open && old.case == case && !old.draft.to.trim().is_empty() {
@@ -323,22 +317,32 @@ impl Prospicio {
                     }
                     let language = usize::from(english);
                     let failed = self.send_failed.take() == Some(case);
-                    self.compose = Compose { open: true, case, draft, language, from, busy: false, failed };
+                    self.compose =
+                        Compose { open: true, case, draft, language, from, missing, busy: false, failed };
                 }
                 Event::Planned { site_key, case, plan, sending } => {
                     self.planned(ctx, site_key, case, plan, sending);
                 }
-                Event::MailSent { case, to, result } => {
+                Event::MailSent { case, to, sent, failed } => {
                     let here = self.compose.open && self.compose.case == case;
+                    let all = failed.is_empty() && !sent.is_empty();
                     if here {
                         self.compose.busy = false;
-                        self.compose.failed = result.is_err();
-                        self.compose.open = result.is_err();
+                        self.compose.failed = !all;
+                        self.compose.open = !all;
+                        if !failed.is_empty() {
+                            self.compose.from = failed;
+                        }
                     }
-                    if result.is_ok() {
+                    if !sent.is_empty() {
                         self.page = CASES;
-                        ctx.toast(Some(Icon::Check), format!("{} {to}", t.sent_to));
-                    } else if !here {
+                        let mut message = format!("{} {to}", t.sent_to);
+                        if sent.len() > 1 {
+                            message = format!("{message} {} {} {}", t.from_w, sent.len(), t.mailboxes_w);
+                        }
+                        ctx.toast(Some(Icon::Check), message);
+                    }
+                    if !all && !here {
                         // L'invio automatico non è riuscito: la persona vede il testo e decide.
                         self.send_failed = Some(case);
                         self.prepare(case);
@@ -450,7 +454,6 @@ impl Prospicio {
     }
 
     fn handle(&mut self, ctx: &mut Context, act: Act) {
-        let t = self.t();
         match act {
             Act::Send(c) => self.send(c),
             Act::Toast(icon, message) => ctx.toast(Some(icon), message),
@@ -470,20 +473,6 @@ impl Prospicio {
             Act::History(id, open) => self.view.history = open.then_some(id),
             Act::Open(url) => {
                 open_link(&url);
-            }
-            Act::OpenSearch(url) => {
-                if self.search_warned {
-                    open_link(&url);
-                } else {
-                    self.ask(Confirm {
-                        title: t.web_warn.into(),
-                        body: t.web_warn_d.into(),
-                        button: t.open,
-                        destructive: false,
-                        acts: vec![Act::Open(url)],
-                        search_warning: true,
-                    });
-                }
             }
             Act::PickCsv => self.dialog(ctx, || {
                 rfd::FileDialog::new().add_filter("CSV", &["csv"]).pick_file().map(Picked::Csv)
@@ -552,7 +541,6 @@ impl Prospicio {
                 button: t.search,
                 destructive: false,
                 acts: vec![Act::Send(Command::StartScan)],
-                search_warning: false,
             });
         } else {
             self.send(Command::StartScan);
@@ -565,7 +553,6 @@ impl Prospicio {
             (Icon::Search, t.nav_search),
             (Icon::User, t.nav_accounts),
             (Icon::Warning, t.nav_breaches),
-            (Icon::Link, t.nav_web),
             (Icon::Eye, t.nav_dossier),
             (Icon::Layers, t.nav_cases),
         ];
@@ -653,7 +640,6 @@ impl Prospicio {
                             button: t.unsubscribe_all,
                             destructive: false,
                             acts: vec![Act::Send(Command::Unsubscribe(hosts))],
-                            search_warning: false,
                         });
                     }
                 });
@@ -936,6 +922,7 @@ impl Prospicio {
     fn compose_modal(&mut self, ctx: &mut Context, acts: &mut Vec<Act>) {
         let t = self.t();
         let case = self.snap.cases.iter().find(|c| c.case.id == self.compose.case);
+        let partial = case.is_some_and(|c| c.case.is_waiting());
         let site = case.map(|c| c.case.site_key.clone());
         let deletion = case.is_some_and(|c| c.case.kind == CaseKind::Delete);
         let plan = site.as_ref().and_then(|s| self.plans.get(s));
@@ -985,8 +972,21 @@ impl Prospicio {
             }
             ui.add(TextEdit::new(&mut c.draft.subject).hint(t.mail_subject).width(width));
             ui.add(TextEdit::new(&mut c.draft.body).rows(lines).width(width));
-            if c.failed {
+            if c.failed && partial {
+                ui.strong(&format!("{} {}. {}", t.sent_not_from, c.from.join(", "), t.sent_rest_retry));
+            } else if c.failed {
                 ui.strong(t.sent_no);
+            } else if !c.from.is_empty() {
+                let mut note = Vec::new();
+                if c.from.len() > 1 {
+                    note.push(format!("{} {}.", t.leaves_from, c.from.join(", ")));
+                }
+                if !c.missing.is_empty() {
+                    note.push(format!("{} {}: {}", t.not_from, c.missing.join(", "), t.not_from_d));
+                }
+                if !note.is_empty() {
+                    ui.caption(&note.join(" "));
+                }
             }
             let ready = c.draft.to.contains('@') && !c.busy;
             ui.horizontal(|ui| {
@@ -1010,7 +1010,7 @@ impl Prospicio {
                     guide = ui.add(quiet(t.do_it_myself)).clicked();
                 }
             });
-            if deletion && c.from.is_some() && ui.toggle(&mut auto, t.auto_send).changed() {
+            if deletion && !c.from.is_empty() && ui.toggle(&mut auto, t.auto_send).changed() {
                 acts.push(Act::Send(Command::SetAutoSend(auto)));
             }
             ui.horizontal(|ui| {
@@ -1018,11 +1018,12 @@ impl Prospicio {
                 if ui.add(Button::new(t.cancel).width(half)).clicked() {
                     c.open = false;
                 }
-                let label = match &c.from {
+                let label = match c.from.as_slice() {
                     _ if c.busy => t.sending.to_string(),
-                    Some(from) if from.len() <= 26 => format!("{} {from}", t.send_from),
-                    Some(_) => t.send.to_string(),
-                    None => t.open_mail.to_string(),
+                    [] => t.open_mail.to_string(),
+                    [from] if from.len() <= 26 => format!("{} {from}", t.send_from),
+                    [_] => t.send.to_string(),
+                    many => format!("{} {} {}", t.send_from, many.len(), t.mailboxes_w),
                 };
                 ui.add_enabled(ready, |ui| send = ui.add(primary(&label).width(half)).clicked());
             });
@@ -1046,7 +1047,7 @@ impl Prospicio {
             self.page = CASES;
             return;
         }
-        if send && c.from.is_some() {
+        if send && !c.from.is_empty() {
             c.busy = true;
             c.failed = false;
             let draft = c.draft.clone();
@@ -1058,7 +1059,7 @@ impl Prospicio {
             }
         }
         if save {
-            let from = self.compose.from.clone().or_else(|| {
+            let from = self.compose.from.first().cloned().or_else(|| {
                 self.snap.identities.iter().find(|i| i.verified_at.is_some()).map(|i| i.value.clone())
             });
             match self.compose.draft.eml(from.as_deref().unwrap_or_default()) {
@@ -1162,7 +1163,6 @@ impl Prospicio {
                 button: t.wipe,
                 destructive: true,
                 acts: vec![Act::Send(Command::WipeAll)],
-                search_warning: false,
             });
         }
     }
@@ -1184,7 +1184,6 @@ impl Prospicio {
             });
         }
         if yes && let Some(c) = &mut self.confirm {
-            self.search_warned |= c.search_warning;
             acts.append(&mut c.acts);
         }
         self.confirm_open &= !(yes || no);
@@ -1252,7 +1251,7 @@ impl App for Prospicio {
         let screen = ctx.screen;
         let side = rect(14.0, 14.0, 236.0, screen.height() - 28.0);
         let main = Rect { min: vec2(side.max.x + 8.0, 0.0), max: screen.max };
-        let column = (main.width() - 64.0).clamp(420.0, 760.0);
+        let column = content_width(main.width() - 64.0);
         let snap = self.snap.clone();
         let t = self.t();
         let mut acts = Vec::new();
@@ -1276,8 +1275,7 @@ impl App for Prospicio {
                     match page {
                         SEARCH => pages::search::show(ui, p),
                         2 => pages::breaches::show(ui, p),
-                        3 => pages::web::show(ui, p),
-                        4 => pages::dossier::show(ui, p),
+                        3 => pages::dossier::show(ui, p),
                         _ => pages::cases::show(ui, p),
                     }
                 });

@@ -9,7 +9,7 @@ use rust_glass::prelude::*;
 use super::Page;
 use crate::app::Act;
 use crate::i18n::Text;
-use crate::widgets::{Solid, big_number, elide, page_title, quiet, row};
+use crate::widgets::{GUTTER, Solid, big_number, columns, elide, page_title, quiet, row};
 
 /// Campi della scheda, nell'ordine in cui si leggono.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -325,11 +325,12 @@ pub fn show(ui: &mut Ui, mut p: Page) {
     }
     ui.card(|ui| {
         ui.spacing = 12.0;
-        let width = (ui.available_width() - 24.0) / 2.0;
-        for pair in Slot::ALL.chunks(2) {
+        let n = columns(ui) + 1;
+        let width = (ui.available_width() - GUTTER * (n - 1) as f32) / n as f32;
+        for line in Slot::ALL.chunks(n) {
             ui.horizontal(|ui| {
-                ui.spacing = 24.0;
-                for slot in pair {
+                ui.spacing = GUTTER;
+                for slot in line {
                     cell(ui, &mut p, d.as_deref(), *slot, width);
                 }
             });
@@ -350,45 +351,50 @@ pub fn show(ui: &mut Ui, mut p: Page) {
         .into_iter()
         .filter_map(|(f, name)| Some((name, d.leaks.iter().find(|l| l.field == f)?)))
         .collect();
-    if !others.is_empty() {
-        section(ui, t.form_others, |ui| {
-            ui.spacing = 0.0;
-            for (n, (name, l)) in others.into_iter().enumerate() {
-                if n > 0 {
-                    ui.separator();
-                }
-                let detail = format!("{} ({})", l.title, l.year);
-                row(ui, name, Some((Icon::Warning, p.ink.warning)), name, &detail, 0.0, |_| {});
-            }
-        });
-    }
-
     let open: Vec<_> = d.profiles.iter().filter(|x| !x.proven).collect();
-    if !open.is_empty() {
-        section(ui, t.to_prove, |ui| {
-            ui.secondary(t.to_prove_d);
-            ui.horizontal(|ui| {
-                ui.strong(&d.code);
-                if ui.add(quiet(t.copy)).clicked() {
-                    ui.ctx.copy_text(d.code.clone());
-                    p.acts.push(Act::Toast(Icon::Copy, t.copied.into()));
+    let n = if others.is_empty() && open.is_empty() { 1 } else { columns(ui) };
+    ui.grid(n, GUTTER, |ui, column| {
+        if column == 0 {
+            if !others.is_empty() {
+                section(ui, t.form_others, |ui| {
+                    ui.spacing = 0.0;
+                    for (n, (name, l)) in others.iter().enumerate() {
+                        if n > 0 {
+                            ui.separator();
+                        }
+                        let detail = format!("{} ({})", l.title, l.year);
+                        row(ui, name, Some((Icon::Warning, p.ink.warning)), name, &detail, 0.0, |_| {});
+                    }
+                });
+            }
+            if !open.is_empty() {
+                section(ui, t.to_prove, |ui| {
+                    ui.secondary(t.to_prove_d);
+                    ui.horizontal(|ui| {
+                        ui.strong(&d.code);
+                        if ui.add(quiet(t.copy)).clicked() {
+                            ui.ctx.copy_text(d.code.clone());
+                            p.acts.push(Act::Toast(Icon::Copy, t.copied.into()));
+                        }
+                    });
+                    ui.spacing = 0.0;
+                    for x in &open {
+                        ui.separator();
+                        link_row(ui, &mut p, ("profile", &x.url), Icon::User, x.site, &x.username, &x.url);
+                    }
+                });
+            }
+        }
+        if column + 1 == n {
+            section(ui, t.books, |ui| {
+                ui.secondary(t.books_d);
+                ui.space(8.0);
+                ui.spacing = 0.0;
+                for (name, url) in PHONE_BOOKS {
+                    ui.separator();
+                    link_row(ui, &mut p, name, Icon::Phone, name, t.books_remove, url);
                 }
             });
-            ui.spacing = 0.0;
-            for x in open {
-                ui.separator();
-                link_row(ui, &mut p, ("profile", &x.url), Icon::User, x.site, &x.username, &x.url);
-            }
-        });
-    }
-
-    section(ui, t.books, |ui| {
-        ui.secondary(t.books_d);
-        ui.space(8.0);
-        ui.spacing = 0.0;
-        for (name, url) in PHONE_BOOKS {
-            ui.separator();
-            link_row(ui, &mut p, name, Icon::Phone, name, t.books_remove, url);
         }
     });
     if ui.link(t.xposed_credit).clicked() {
