@@ -1,9 +1,6 @@
 <div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/title-dark.svg">
-    <img src="docs/readme/title.svg" width="880" alt="Prospicio">
-  </picture>
-  <p><a href="https://github.com/Andrea17982/Prospicio/releases/latest">Download for Windows</a> · <a href="SECURITY.md">Security</a> · <a href="PROSPICIO.md">How it works (IT)</a> · <a href="README.it.md">Italiano</a></p>
+  <img src="assets/hero.svg" width="880" alt="Prospicio · Windows">
+  <p><a href="https://github.com/Andrea17982/Prospicio/releases/latest">Download</a> · <a href="SECURITY.md">Security</a> · <a href="PROSPICIO.md">How it works (IT)</a> · <a href="README.it.md">Italiano</a></p>
 </div>
 
 **Prospicio** helps you find accounts you opened years ago. Choose one to close and it takes you to the right settings page or drafts a deletion request for you to review.
@@ -15,8 +12,16 @@
   </picture>
 </p>
 
-Install `Prospicio-Setup.exe`, add your usernames and verify at least one email address you own. The installer is unsigned. Windows may show a warning.
+## Find an old account
 
-A sent request stays open until Prospicio checks the result or you confirm it yourself. The encrypted archive stays on your PC.
+Install [Prospicio-Setup.exe](https://github.com/Andrea17982/Prospicio/releases/latest) and verify an email address you own using an app password. The installer is unsigned, so Windows may show a warning.
 
-[Data sources](THIRD_PARTY_NOTICES.md) · [MIT](LICENSE)
+Start with a username you used years ago. Prospicio checks public sites and shows which ones didn’t respond. You can also import a browser export. It reads the site and username fields and skips passwords.
+
+## Close it and check the result
+
+Review the first request before sending it. If the site requires you to sign in and close the account yourself, follow the steps on its page. Prospicio tracks the deadline and can draft a reminder.
+
+A request stays open until Prospicio verifies removal or you confirm it yourself. The archive is encrypted on your PC, with its key in Windows Credential Manager.
+
+[Data sources](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)

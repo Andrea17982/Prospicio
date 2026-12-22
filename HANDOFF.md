@@ -62,4 +62,4 @@ Mai dati personali o risultati di ricerche reali in questo file.
 
 ## Documentazione GitHub · 22 dicembre 2026
 
-README in inglese e README.it.md in italiano, con schermate di esempio per tema chiaro e scuro. Il titolo animato in docs/readme è separato dagli asset dell’app.
+README bilingue con schermate di esempio, ricerca e verifica di cancellazione. Entrambe le versioni usano assets/hero.svg con l’investigatore di assets/prospicio.svg e senza numero di versione.
