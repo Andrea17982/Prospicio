@@ -4,7 +4,7 @@ Ultimo aggiornamento: 22 dicembre 2026.
 
 ## Stato
 
-Versione 1.3.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
+Versione 1.4.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
 
 ## Decisioni prese dopo la specifica
 
@@ -19,6 +19,11 @@ Versione 1.3.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenz
 - **Scheda ricostruita** (`sources/dossier.rs`): richiesta che partiva da nome, città e username di chiunque. Limitata a email verificate e profili confermati, perché altrimenti servirebbe a schedare altre persone. Dalla 1.3.0 è un modulo che si riempie da solo. Niente archivi rubati e niente accesso non ufficiale alle rubriche condivise.
 - **Verifica del telefono**: scartata. Un SMS richiede un servizio a pagamento con un server, e le fonti sulle violazioni non offrono una ricerca per numero. Il telefono si confronta soltanto.
 - **Email su GitHub**: il profilo pubblico la nasconde a chi non accede. Si usano i commit pubblici, che GitHub collega all'account proprietario dell'email.
+
+- **Sul web** rimossa il 22 dicembre 2026 perché inutile a chi usa l'app: niente più ricerche pronte, link di Google o rimozione di pagine. `CaseKind::Page` resta solo per leggere le pratiche già in archivio.
+- **Cancellazione da più caselle**: parte da ogni email collegata al sito che ha una casella collegata, con lo stesso testo che le elenca tutte. `CaseData::sent_from` ricorda da dove è partita, così un invio riuscito a metà si completa senza doppioni. Le richieste di accesso partono da una casella sola.
+- **I tuoi dati** è diviso in gruppi. Chiusi e nascosti si salvano nell'archivio (`Groups`).
+- **Schermi larghi**: da 1100 punti di spazio libero (`WIDE` in `widgets.rs`) le pagine passano a due colonne, fino a 1520 punti. Le schermate comprendono anche 2560 × 1400.
 
 ## Misure
 
@@ -42,7 +47,7 @@ Scheda ricostruita: circa 2,5 secondi con un'email di prova.
 
 ## Non verificato
 
-- Accesso IMAP, invio SMTP e disiscrizione con una casella reale.
+- Accesso IMAP, invio SMTP (anche da più caselle) e disiscrizione con una casella reale.
 - Precisione con username reali del proprietario (obiettivo 90%).
 - Have I Been Pwned con una chiave reale.
 - Conferma di un profilo con il codice su un sito reale.

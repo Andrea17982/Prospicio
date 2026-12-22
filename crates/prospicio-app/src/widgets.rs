@@ -10,6 +10,20 @@ use crate::theme::{DANGER, PRIMARY};
 
 pub const ROW: f32 = 58.0;
 
+/// Da questa larghezza in su le pagine si dividono in due colonne.
+pub const WIDE: f32 = 1100.0;
+pub const GUTTER: f32 = 24.0;
+
+/// Larghezza del contenuto: una colonna comoda da leggere, oppure due se lo schermo è largo.
+pub fn content_width(free: f32) -> f32 {
+    if free >= WIDE { free.min(1520.0) } else { free.clamp(420.0, 760.0) }
+}
+
+/// Quante colonne entrano nello spazio disponibile.
+pub fn columns(ui: &Ui) -> usize {
+    if ui.available_width() >= WIDE - 40.0 { 2 } else { 1 }
+}
+
 pub fn page_title(ui: &mut Ui, title: &str, subtitle: &str) {
     let c = ui.surface.text_color();
     ui.styled_text(title, TextStyle::new(30.0).weight(Weight::Bold), c);
@@ -112,6 +126,76 @@ pub fn row(
     });
     ui.ctx.access_label_since(from, title);
     r
+}
+
+/// Altezza di una voce dentro un gruppo.
+pub const ITEM: f32 = 44.0;
+
+pub struct Group<'a> {
+    pub icon: (Icon, Color),
+    pub title: &'a str,
+    pub detail: &'a str,
+    /// Numero di voci, ognuna alta [`ITEM`].
+    pub count: usize,
+}
+
+/// Gruppo che si apre e si chiude premendo il titolo. Restituisce `true` quando viene premuto.
+pub fn group(ui: &mut Ui, key: &str, open: bool, g: Group, body: impl FnOnce(&mut Ui)) -> bool {
+    let r = row(ui, key, Some(g.icon), g.title, g.detail, 60.0, |_| {});
+    let id = ui.make_id(("group", key));
+    let press = ui.interact(id, r, Sense::Click);
+    ui.ctx.focusable(id);
+    if press.hovered {
+        ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+    }
+    if let Some(n) = ui.access(id, rust_glass::accessibility::Role::Button, r) {
+        n.label(format!("{}, {}", g.title, g.count)).expanded(open);
+    }
+    let t = ui.ctx.animate_bool(id.with("open"), open, Tuning::new(0.40, 0.9)).clamp(0.0, 1.0);
+    let count = ui.layout_text(&g.count.to_string(), &TextStyle::new(ui.ctx.theme.body_size));
+    let color = ui.surface.secondary_color();
+    let (sin, cos) = (t * std::f32::consts::FRAC_PI_2).sin_cos();
+    let center = vec2(r.max.x - 12.0, r.center().y);
+    let turn = |x: f32, y: f32| center + vec2(x * cos - y * sin, x * sin + y * cos);
+    let mut p = ui.painter();
+    p.text(vec2(r.max.x - 32.0 - count.size.x, center.y - count.size.y * 0.5), &count, color);
+    p.line(turn(-2.4, -5.0), turn(2.6, 0.0), 2.0, color);
+    p.line(turn(2.6, 0.0), turn(-2.4, 5.0), 2.0, color);
+    ui.focus_ring(id, r, 8.0);
+    if t > 0.002 {
+        let height = g.count as f32 * ITEM;
+        let (clip, opacity) = (ui.clip, ui.opacity);
+        let shown = Rect { min: vec2(-1e6, r.max.y), max: vec2(1e6, r.max.y + height * t) };
+        ui.clip = clip.intersect(shown);
+        ui.opacity *= t;
+        let area = Rect { min: vec2(r.min.x + 44.0, r.max.y), max: vec2(r.max.x, r.max.y + height) };
+        ui.in_rect(("items", key), area, |ui| {
+            ui.spacing = 0.0;
+            body(ui);
+        });
+        (ui.clip, ui.opacity) = (clip, opacity);
+        ui.space(height * t);
+    }
+    press.clicked()
+}
+
+/// Voce di un gruppo: una riga di testo e i comandi a destra nello spazio `trailing`.
+pub fn item(ui: &mut Ui, key: impl Hash, title: &str, trailing: f32, controls: impl FnOnce(&mut Ui)) {
+    let r = ui.allocate(vec2(ui.available_width(), ITEM));
+    let style = TextStyle::new(ui.ctx.theme.body_size);
+    let text = elide(ui, title, &style, (r.width() - trailing - 12.0).max(40.0));
+    let (tc, line) = (ui.surface.text_color(), ui.surface.separator_color());
+    let mut p = ui.painter();
+    p.fill(Rect { min: r.min, max: vec2(r.max.x, r.min.y + 1.0) }, 0.0, line);
+    p.text(vec2(r.min.x, r.center().y - text.size.y * 0.5), &text, tc);
+    let area =
+        Rect { min: vec2(r.max.x - trailing, r.center().y - 14.0), max: vec2(r.max.x, r.center().y + 14.0) };
+    let from = ui.ctx.access_nodes().len();
+    ui.in_rect(("item", key), area, |ui| {
+        ui.spacing = 8.0;
+        ui.horizontal_right(controls);
+    });
+    ui.ctx.access_label_since(from, title);
 }
 
 pub fn toggle_row(

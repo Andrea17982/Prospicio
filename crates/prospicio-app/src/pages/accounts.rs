@@ -8,7 +8,7 @@ use rust_glass::prelude::*;
 use super::Page;
 use crate::app::Act;
 use crate::i18n::Text;
-use crate::widgets::{ROW, big_number, empty, page_title, quiet, row};
+use crate::widgets::{GUTTER, ROW, big_number, columns, empty, page_title, quiet, row};
 
 pub const CHECK: usize = 0;
 pub const MINE: usize = 1;
@@ -127,17 +127,26 @@ pub fn list(ui: &mut Ui, p: Page, rows: &Rows) {
     let segment = view.segment;
     ui.spacing = 0.0;
     let area = ScrollArea::new().id(LISTS[segment]).height(height).insets(4.0, 120.0).fade(14.0, 90.0);
-    area.show_rows(ui, ROW, rows.list.len(), |ui, range| {
+    let n = columns(ui);
+    area.show_rows(ui, ROW, rows.list.len().div_ceil(n), |ui, range| {
+        let width = (ui.available_width() - GUTTER * (n - 1) as f32) / n as f32;
         for index in range {
-            let i = rows.list[index];
-            let r = if segment == NEWS {
-                newsletter(ui, s, t, ink, i, acts)
-            } else {
-                account(ui, s, t, ink, i, view, acts)
-            };
-            let line = Rect { min: vec2(r.min.x, r.max.y - 1.0), max: r.max };
-            let color = ui.surface.separator_color();
-            ui.painter().fill(line, 0.0, color);
+            let full = ui.allocate(vec2(ui.available_width(), ROW));
+            for (column, &i) in rows.list.iter().skip(index * n).take(n).enumerate() {
+                let x = full.min.x + column as f32 * (width + GUTTER);
+                let cell = Rect::from_min_size(vec2(x, full.min.y), vec2(width, ROW));
+                // Lo stesso nome in ogni riga: le chiavi dei siti distinguono già i comandi.
+                ui.in_rect("cell", cell, |ui| {
+                    let r = if segment == NEWS {
+                        newsletter(ui, s, t, ink, i, acts)
+                    } else {
+                        account(ui, s, t, ink, i, view, acts)
+                    };
+                    let line = Rect { min: vec2(r.min.x, r.max.y - 1.0), max: r.max };
+                    let color = ui.surface.separator_color();
+                    ui.painter().fill(line, 0.0, color);
+                });
+            }
         }
     });
 }

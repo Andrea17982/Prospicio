@@ -23,6 +23,7 @@ use crate::app::{Compose, PAGE_KEYS, Prospicio, Verify};
 use crate::pages::accounts;
 
 const EMAIL: &str = "maria.rossi@esempio.it";
+const SECOND: &str = "liutaia@lettere.example";
 
 fn site(
     name: &str,
@@ -74,7 +75,7 @@ fn case(id: i64, name: &str, kind: CaseKind, steps: &[(Action, i64)], recheckabl
         events.push((at, case.state));
     }
     case.tick(now());
-    CaseRow { case, name: name.into(), entry: None, recheckable, events }
+    CaseRow { case, name: name.into(), entry: None, recheckable, unsent: vec![], events }
 }
 
 pub fn snapshot() -> Snapshot {
@@ -118,9 +119,13 @@ pub fn snapshot() -> Snapshot {
             identity(3, Kind::Username, "mariarossi_", false),
             identity(4, Kind::Name, "Maria Rossi", false),
             identity(5, Kind::City, "Bari", false),
+            identity(6, Kind::Email, SECOND, true),
+            identity(7, Kind::Phone, "+393330000000", false),
+            identity(8, Kind::Username, "liutaia.bari", false),
+            identity(9, Kind::Nickname, "Mari", false),
         ],
         verified: true,
-        mailboxes: vec![EMAIL.into()],
+        mailboxes: vec![EMAIL.into(), SECOND.into()],
         hibp_key: true,
         sites: vec![
             site("Forum del Vento", Unknown, ToCheck, &[Username], Primary::AskOwner),
@@ -221,7 +226,12 @@ fn dossier() -> Dossier {
 type Scene = (&'static str, fn(&mut Prospicio));
 
 pub fn capture(dir: &Path) -> Result<(), String> {
-    let scenes: [Scene; 10] = [
+    let scenes: [Scene; 11] = [
+        ("gruppi", |a| {
+            let s = Arc::make_mut(&mut a.snap);
+            s.groups.closed = vec![Kind::Email, Kind::Username, Kind::Name];
+            s.groups.hidden = vec![Kind::Phone];
+        }),
         ("newsletter", |a| {
             a.page = 1;
             a.view.segment = accounts::NEWS;
@@ -236,7 +246,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
             a.trying = Some("bottega-musicale.example".into());
         }),
         ("guasto", |a| {
-            a.page = 5;
+            a.page = 4;
             let key = "bottega-musicale.example";
             let policy = Some(format!("https://{key}/privacy"));
             let plan = Plan { contact: None, health: Health::Broken(1014), policy, relay: false };
@@ -245,7 +255,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
             a.site_open = true;
         }),
         ("newsletter-altri", |a| {
-            a.page = 5;
+            a.page = 4;
             let key = "ricette-lente.example";
             let plan = Plan { contact: None, health: Health::Unknown, policy: None, relay: true };
             a.plans.insert(key.into(), plan);
@@ -253,8 +263,8 @@ pub fn capture(dir: &Path) -> Result<(), String> {
             a.site_open = true;
         }),
         ("compose", |a| {
-            a.page = 5;
-            let ids = [EMAIL.to_string()];
+            a.page = 4;
+            let ids = [EMAIL.to_string(), SECOND.to_string(), "m.rossi@posta.example".to_string()];
             let facts = Facts {
                 site: "Treni e Viaggi",
                 identifiers: &ids,
@@ -264,8 +274,8 @@ pub fn capture(dir: &Path) -> Result<(), String> {
                 english: false,
             };
             let draft = draft(CaseKind::Delete, &facts, "privacy@treni-e-viaggi.example");
-            a.compose =
-                Compose { open: true, case: 2, draft, from: Some(EMAIL.into()), ..Compose::default() };
+            let (from, missing) = (ids[..2].to_vec(), ids[2..].to_vec());
+            a.compose = Compose { open: true, case: 2, draft, from, missing, ..Compose::default() };
         }),
         ("verify", |a| {
             a.verify =
@@ -273,7 +283,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
         }),
         ("settings", |a| a.settings_open = true),
         ("scheda-vuota", |a| {
-            a.page = 4;
+            a.page = 3;
             a.view.dossier = None;
             a.view.form = crate::pages::dossier::Form::default();
             a.snap = Arc::default();
@@ -281,7 +291,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
         ("empty", |a| a.snap = Arc::default()),
     ];
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    for (w, h) in [(1120u32, 760u32), (860, 600)] {
+    for (w, h) in [(1120u32, 760u32), (860, 600), (2560, 1400)] {
         for dark in [false, true] {
             let mut head = Headless::new(w, h, 1.0)?;
             let fresh = |page: usize| {
@@ -415,7 +425,7 @@ mod tests {
             google: None,
             wake: Arc::new(|| {}),
         };
-        let mut app = Prospicio::new(4, Some(Box::new(move |_| start(config))));
+        let mut app = Prospicio::new(3, Some(Box::new(move |_| start(config))));
         app.pinned = true;
         app.setup(&mut head.ctx);
         head.settle(&mut app, 2.0);
@@ -432,6 +442,49 @@ mod tests {
         assert!(app.verify.open && app.verify.then_rebuild && !app.view.rebuilding);
         assert_eq!(app.verify.email, "maria@esempio.it");
         wait(&mut head, &mut app, |a| a.snap.identities.len() == 2);
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn groups_close_hide_and_come_back_with_new_data() {
+        let Some(mut head) = head() else { return };
+        let dir = std::env::temp_dir().join(format!("prospicio-gruppi-{}", std::process::id()));
+        let config = Config {
+            dir: dir.clone(),
+            vault: Arc::new(MemoryVault::default()),
+            net: Net::loopback().unwrap(),
+            user_sites: vec![],
+            email_sites: vec![],
+            google: None,
+            wake: Arc::new(|| {}),
+        };
+        let mut app = Prospicio::new(0, Some(Box::new(move |_| start(config))));
+        app.pinned = true;
+        app.setup(&mut head.ctx);
+        head.settle(&mut app, 2.0);
+        let add = |head: &mut Headless, app: &mut Prospicio, text: &str| {
+            click(head, app, 540.0, 153.0);
+            head.step(app, 1.0 / 60.0, &[Event::Text(text.into())]);
+            head.step(app, 1.0 / 60.0, &[Event::Key(Key::Enter)]);
+        };
+        add(&mut head, &mut app, "maria@esempio.it, mariarossi_");
+        wait(&mut head, &mut app, |a| a.snap.identities.len() == 2);
+
+        // Il titolo chiude e riapre il gruppo.
+        click(&mut head, &mut app, 600.0, 302.0);
+        wait(&mut head, &mut app, |a| a.snap.groups.closed == [Kind::Email]);
+        click(&mut head, &mut app, 600.0, 302.0);
+        wait(&mut head, &mut app, |a| a.snap.groups.closed.is_empty());
+
+        // Dal menu si nasconde, e un nuovo dato dello stesso tipo lo fa ricomparire.
+        click(&mut head, &mut app, 1029.0, 255.0);
+        click(&mut head, &mut app, 900.0, 281.0);
+        wait(&mut head, &mut app, |a| a.snap.groups.hidden == [Kind::Email]);
+        head.step(&mut app, 1.0 / 60.0, &[Event::Key(Key::Escape)]);
+        head.settle(&mut app, 2.0);
+        add(&mut head, &mut app, "luca@esempio.it");
+        wait(&mut head, &mut app, |a| a.snap.identities.len() == 3 && a.snap.groups.hidden.is_empty());
         drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -456,7 +509,7 @@ mod tests {
 
         // Segui porta alla pratica del sito.
         click(&mut head, &mut app, 1042.0, 444.0);
-        assert_eq!(app.page, 5);
+        assert_eq!(app.page, 4);
         assert_eq!(app.view.history, Some(2));
     }
 

@@ -3,7 +3,7 @@ use rust_glass::prelude::*;
 
 use super::Page;
 use crate::app::Act;
-use crate::widgets::{empty, page_title, row};
+use crate::widgets::{GUTTER, columns, empty, page_title, row};
 
 /// Traduzione dei tipi di dato più comuni; gli altri restano come li scrive la fonte.
 fn class_it(name: &str) -> &str {
@@ -41,28 +41,31 @@ pub fn show(ui: &mut Ui, p: Page) {
     } else {
         ui.card(|ui| {
             ui.spacing = 0.0;
-            for (n, b) in s.breaches.iter().enumerate() {
-                if n > 0 {
-                    ui.separator();
-                }
-                let classes: Vec<&str> = b
-                    .breach
-                    .classes
-                    .iter()
-                    .map(|c| if s.english { c.as_str() } else { class_it(c) })
-                    .collect();
-                let date: Vec<&str> = b.breach.date.split('-').rev().collect();
-                let title = format!("{} · {}", b.breach.title, date.join("/"));
-                let detail = format!("{} · {}", b.emails.join(", "), classes.join(", "));
-                let icon = Some((Icon::Warning, ink.warning));
-                row(ui, ("breach", &b.breach.name), icon, &title, &detail, 110.0, |ui| {
-                    if let Some(key) = &b.site_key
-                        && ui.add(Button::new(t.delete).small()).clicked()
-                    {
-                        acts.push(Act::Delete(key.clone()));
+            let n = columns(ui);
+            ui.grid(n, GUTTER, |ui, column| {
+                for (index, b) in s.breaches.iter().skip(column).step_by(n).enumerate() {
+                    if index > 0 {
+                        ui.separator();
                     }
-                });
-            }
+                    let classes: Vec<&str> = b
+                        .breach
+                        .classes
+                        .iter()
+                        .map(|c| if s.english { c.as_str() } else { class_it(c) })
+                        .collect();
+                    let date: Vec<&str> = b.breach.date.split('-').rev().collect();
+                    let title = format!("{} · {}", b.breach.title, date.join("/"));
+                    let detail = format!("{} · {}", b.emails.join(", "), classes.join(", "));
+                    let icon = Some((Icon::Warning, ink.warning));
+                    row(ui, ("breach", &b.breach.name), icon, &title, &detail, 110.0, |ui| {
+                        if let Some(key) = &b.site_key
+                            && ui.add(Button::new(t.delete).small()).clicked()
+                        {
+                            acts.push(Act::Delete(key.clone()));
+                        }
+                    });
+                }
+            });
         });
         ui.caption(t.breach_tip);
     }

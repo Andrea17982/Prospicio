@@ -9,6 +9,7 @@ use crate::dates::{DAY, add_months};
 pub enum CaseKind {
     Delete,
     Access,
+    /// Non si crea più: resta per le pratiche già in archivio.
     Page,
 }
 
@@ -60,6 +61,9 @@ pub struct CaseData {
     pub address: Option<String>,
     pub english: bool,
     pub extended: bool,
+    /// Caselle da cui il server di posta ha accettato l'ultima richiesta.
+    #[serde(default)]
+    pub sent_from: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +126,7 @@ impl Case {
                 self.sent_at = Some(now);
                 self.due_at = Some(add_months(now, 1));
                 self.data.extended = false;
+                self.data.sent_from.clear();
                 Sent
             }
             (Action::AskedMoreTime, _) if open_request && !self.data.extended => {
@@ -160,6 +165,11 @@ impl Case {
             }
         }
         self.state != before
+    }
+
+    /// La richiesta è partita e si aspetta la risposta.
+    pub fn is_waiting(&self) -> bool {
+        self.state.group() == Group::Waiting
     }
 
     pub fn days_left(&self, now: i64) -> i64 {
