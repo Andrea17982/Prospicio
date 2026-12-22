@@ -225,7 +225,50 @@ fn dossier() -> Dossier {
 
 type Scene = (&'static str, fn(&mut Prospicio));
 
+/// Esporta le due versioni del README dalla stessa scena, senza dati reali.
+fn capture_accounts(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    for english in [false, true] {
+        for dark in [false, true] {
+            let mut head = Headless::new(1120, 760, 1.0)?;
+            let mut app = Prospicio::new(1, None);
+            app.pinned = true;
+            app.prefs.dark = dark;
+            let mut sample = Snapshot { english, ..snapshot() };
+            if english {
+                for site in &mut sample.sites {
+                    site.name = match site.name.as_str() {
+                        "Bottega Musicale" => "Music Shop",
+                        "Treni e Viaggi" => "Rail Travel",
+                        "Lista Nozze" => "Wedding Registry",
+                        "Corsi Aperti" => "Open Courses",
+                        "Vecchio Blog" => "Old Blog",
+                        "Album Condiviso" => "Shared Album",
+                        _ => continue,
+                    }
+                    .into();
+                }
+            }
+            app.snap = Arc::new(sample);
+            app.view.segment = accounts::MINE;
+            app.setup(&mut head.ctx);
+            head.settle(&mut app, 3.0);
+            let name = if english { "accounts" } else { "account" };
+            let theme = match (dark, english) {
+                (false, _) => "",
+                (true, true) => "-dark",
+                (true, false) => "-scuro",
+            };
+            write_bmp(&dir.join(format!("{name}{theme}.bmp")), 1120, 760, &head.pixels())?;
+        }
+    }
+    Ok(())
+}
+
 pub fn capture(dir: &Path) -> Result<(), String> {
+    if std::env::var_os("PROSPICIO_README").is_some() {
+        return capture_accounts(dir);
+    }
     let scenes: [Scene; 11] = [
         ("gruppi", |a| {
             let s = Arc::make_mut(&mut a.snap);

@@ -4,7 +4,7 @@ Ultimo aggiornamento: 22 dicembre 2026.
 
 ## Stato
 
-Versione 1.4.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
+Versione 1.4.1. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
 
 ## Decisioni prese dopo la specifica
 
@@ -63,3 +63,7 @@ Mai dati personali o risultati di ricerche reali in questo file.
 ## Documentazione GitHub · 22 dicembre 2026
 
 README bilingue con schermate di esempio, ricerca e verifica di cancellazione. Entrambe le versioni usano assets/hero.svg con l’investigatore di assets/prospicio.svg e senza numero di versione.
+
+## Lingue e schermate · 1.4.1
+
+La preferenza esplicita salvata nell’archivio ha la precedenza. In sua assenza l’interfaccia e le nuove pratiche usano la lingua di Windows (IT oppure EN). Le pratiche esistenti conservano la propria lingua. Con `PROSPICIO_CAPTURE` e `PROSPICIO_README=1` si generano le quattro schermate Account in italiano e inglese, chiare e scure, con dati fittizi. Convertire i BMP in PNG per docs/.

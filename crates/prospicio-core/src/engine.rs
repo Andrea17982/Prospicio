@@ -391,6 +391,22 @@ fn mailbox_secret(email: &str) -> String {
     format!("mailbox:{email}")
 }
 
+#[cfg(windows)]
+fn system_english() -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    // SAFETY: nessun parametro o puntatore. Il LANGID usa 10 bit per la lingua primaria.
+    let id = unsafe { GetUserDefaultUILanguage() };
+    id != 0 && id & 0x03ff != 0x10
+}
+
+#[cfg(not(windows))]
+fn system_english() -> bool {
+    false
+}
+
 impl Engine {
     fn new(mut config: Config, events: Sender<Event>) -> Result<Engine, String> {
         let store = open_store(&config.dir, config.vault.as_ref())?;
@@ -1061,6 +1077,14 @@ impl Engine {
         Ok(())
     }
 
+    fn english(&self) -> bool {
+        match self.store.setting("english").as_deref() {
+            Some("1") => true,
+            Some("0") => false,
+            _ => system_english(),
+        }
+    }
+
     // --- Pratiche ---
 
     fn open_case(&mut self, site_key: String, kind: CaseKind) -> rusqlite::Result<i64> {
@@ -1069,7 +1093,7 @@ impl Engine {
             return Ok(c.id);
         }
         let address = self.entry(&site_key).and_then(|e| e.email.clone());
-        let english = self.store.setting("english").as_deref() == Some("1");
+        let english = self.english();
         let mut case = Case::new(site_key, kind, CaseData { address, english, ..CaseData::default() });
         self.store.save_case(&mut case)?;
         self.store.log_event(case.id, now(), case.state)?;
@@ -1486,7 +1510,7 @@ impl Engine {
             groups: groups.unwrap_or_default(),
             verified: self.store.has_verified_email()?,
             enabled: self.enabled(),
-            english: self.store.setting("english").as_deref() == Some("1"),
+            english: self.english(),
             mailboxes,
             hibp_key: self.hibp_key().is_some(),
             google: self.config.google.is_some(),
@@ -1609,6 +1633,33 @@ pub fn date_text(ts: i64) -> String {
 mod tests {
     use super::*;
     use crate::vault::MemoryVault;
+
+    #[test]
+    fn language_preference_survives_reopening() {
+        let dir = std::env::temp_dir().join(format!("prospicio-language-{}", std::process::id()));
+        let config = Config {
+            dir: dir.clone(),
+            vault: Arc::new(MemoryVault::default()),
+            net: Net::loopback().unwrap(),
+            user_sites: vec![],
+            email_sites: vec![],
+            google: None,
+            wake: Arc::new(|| {}),
+        };
+        let (tx, _events) = channel();
+
+        let e = Engine::new(config, tx).unwrap();
+        assert_eq!(e.english(), system_english());
+        e.store.set_setting("english", "1").unwrap();
+        assert!(e.english());
+        e.store.set_setting("english", "0").unwrap();
+        assert!(!e.english());
+        let reopened = open_store(&dir, e.config.vault.as_ref()).unwrap();
+        assert_eq!(reopened.setting("english").as_deref(), Some("0"));
+        drop(reopened);
+        drop(e);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn a_deletion_leaves_from_every_linked_mailbox_and_only_once_from_each() {

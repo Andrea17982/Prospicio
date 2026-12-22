@@ -12,6 +12,8 @@ Con **Prospicio** ritrovi gli account che hai aperto anni fa. Scegli quale chiud
   </picture>
 </p>
 
+In **Impostazioni → Lingua** puoi scegliere Italiano o English. Al primo avvio Prospicio usa l’italiano se Windows è in italiano, altrimenti l’inglese.
+
 ## Ritrovare un vecchio account
 
 Installa [Prospicio-Setup.exe](https://github.com/Andrea17982/Prospicio/releases/latest) e verifica una tua email con una password per app. Il programma di installazione è privo di firma digitale e Windows può mostrare un avviso.

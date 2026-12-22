@@ -7,10 +7,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/account-scuro.png">
-    <img src="docs/account.png" width="880" alt="Accounts found using sample data">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/accounts-dark.png">
+    <img src="docs/accounts.png" width="880" alt="Accounts found using sample data">
   </picture>
 </p>
+
+Choose **Settings → Language** to switch between English and Italian. On first launch Prospicio uses Italian on Italian Windows systems and English elsewhere.
 
 ## Find an old account
 
