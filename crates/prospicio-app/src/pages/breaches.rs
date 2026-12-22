@@ -59,7 +59,7 @@ pub fn show(ui: &mut Ui, p: Page) {
                     if let Some(key) = &b.site_key
                         && ui.add(Button::new(t.delete).small()).clicked()
                     {
-                        acts.push(Act::Site(key.clone()));
+                        acts.push(Act::Delete(key.clone()));
                     }
                 });
             }

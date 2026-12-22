@@ -9,6 +9,7 @@ use prospicio_core::engine::{Command, Config, Event, Handle, Notice, Primary, Pr
 use prospicio_core::identity::Kind;
 use prospicio_core::net::{Net, NetError, Request};
 use prospicio_core::removal::cases::{Action, CaseKind, ClosedBy, State};
+use prospicio_core::removal::contact::{Health, Plan, plan};
 use prospicio_core::removal::send::one_click;
 use prospicio_core::scan::{HostGate, Outcome, Reason, Signal, check};
 use prospicio_core::sources::breaches::{Hibp, HibpError};
@@ -51,6 +52,22 @@ async fn server() -> (String, Arc<AtomicUsize>) {
                         tokio::time::sleep(Duration::from_secs(20)).await;
                         ("200 OK", "", String::new())
                     }
+                    "casa" => (
+                        "200 OK",
+                        "",
+                        "<a href='/cookie-privacy'>Cookie</a><a href='/vecchia-informativa-privacy'>Privacy</a>"
+                            .to_string(),
+                    ),
+                    "vecchia-informativa-privacy" => {
+                        ("301 Moved Permanently", "location: /informativa\r\n", String::new())
+                    }
+                    "informativa" => (
+                        "200 OK",
+                        "",
+                        "Scrivi a protocollo@gpdp.it, info@esempio.it o <a href='mailto:privacy@esempio.it'>qui</a>"
+                            .to_string(),
+                    ),
+                    "rotto" => ("403 Forbidden", "", "error code: 1014".to_string()),
                     "breachedaccount" if req.contains("hibp-api-key: buona") => (
                         "200 OK",
                         "",
@@ -217,6 +234,8 @@ struct Bench {
     snapshot: Arc<Snapshot>,
     progress: Progress,
     notices: Vec<Notice>,
+    planned: Vec<(Plan, bool)>,
+    sent: Vec<bool>,
 }
 
 fn boot(name: &str, sites: Vec<Site>, vault: Arc<MemoryVault>, verified: bool) -> Bench {
@@ -238,7 +257,16 @@ fn boot(name: &str, sites: Vec<Site>, vault: Arc<MemoryVault>, verified: bool) -
         google: None,
         wake: Arc::new(|| {}),
     });
-    Bench { handle, dir, vault, snapshot: Arc::default(), progress: Progress::default(), notices: vec![] }
+    Bench {
+        handle,
+        dir,
+        vault,
+        snapshot: Arc::default(),
+        progress: Progress::default(),
+        notices: vec![],
+        planned: vec![],
+        sent: vec![],
+    }
 }
 
 impl Bench {
@@ -250,6 +278,8 @@ impl Bench {
                 Ok(Event::Snapshot(s)) => self.snapshot = s,
                 Ok(Event::Progress(p)) => self.progress = p,
                 Ok(Event::Notice(n)) => self.notices.push(n),
+                Ok(Event::Planned { plan, sending, .. }) => self.planned.push((plan, sending)),
+                Ok(Event::MailSent { result, .. }) => self.sent.push(result.is_ok()),
                 _ => {}
             }
         }
@@ -386,4 +416,62 @@ fn bundled_data_is_valid() {
         assert!(e.email.as_ref().is_none_or(|m| m.contains('@')));
     }
     assert_eq!(catalog.site_key("www.amazon.it"), catalog.site_key("amazon.com"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn finds_who_to_write_to_and_notices_a_broken_site() {
+    let (base, _) = server().await;
+    let net = Net::loopback().unwrap();
+    let p = plan(&net, "esempio.it", &format!("{base}/casa"), &format!("{base}/rotto"), None).await;
+    assert_eq!(p.health, Health::Broken(1014));
+    let c = p.contact.unwrap();
+    assert_eq!((c.email.as_str(), c.sure), ("privacy@esempio.it", true));
+    assert_eq!(p.policy, Some(format!("{base}/informativa")));
+
+    let p = plan(&net, "altro.it", &format!("{base}/sito/x"), &format!("{base}/casa"), None).await;
+    assert_eq!((p.contact, p.health), (None, Health::Works));
+
+    let (base, hits) = server().await;
+    let p = plan(&net, "mail.vresp.com", &base, &base, None).await;
+    assert!(p.relay && hits.load(Ordering::SeqCst) == 0);
+}
+
+/// Un sito del catalogo che ha già un indirizzo a cui scrivere.
+fn site_with_address() -> String {
+    let catalog = prospicio_core::removal::catalog::Catalog::load();
+    catalog.entries().iter().find(|e| e.email.is_some()).unwrap().domains[0].clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sends_alone_only_after_consent_and_never_claims_a_failed_send() {
+    let mut b = boot("da-solo", vec![], Arc::default(), true);
+    let key = site_with_address();
+    // La porta 1 rifiuta la connessione: l'invio parte ma non può riuscire.
+    let mailbox =
+        r#"[{"email":"prova@esempio.it","hosts":{"imap":"127.0.0.1","smtp":"127.0.0.1","smtp_port":1}}]"#;
+    let archive = b.vault.get("archive-key").unwrap().unwrap();
+    Store::open(&b.dir.join("prospicio.db"), &archive).unwrap().set_setting("mailboxes", mailbox).unwrap();
+    b.vault.set("mailbox:prova@esempio.it", b"finta").unwrap();
+
+    b.handle.send(Command::Delete(key.clone()));
+    b.until("piano", |b| b.planned.len() == 1);
+    assert!(b.planned[0].0.contact.as_ref().is_some_and(|c| c.sure));
+    assert!(!b.planned[0].1, "senza consenso non parte nulla");
+
+    b.handle.send(Command::SetAutoSend(true));
+    b.handle.send(Command::Delete(key.clone()));
+    b.handle.send(Command::CancelDelete(key.clone()));
+    b.until("annullato", |b| b.planned.len() == 2);
+    assert!(!b.planned[1].1, "annullare ferma l'invio");
+
+    b.handle.send(Command::Delete(key.clone()));
+    b.handle.send(Command::Delete(key));
+    b.until("tentativo", |b| b.sent.len() == 1);
+    assert_eq!(b.sent, [false]);
+    assert_eq!(b.planned.len(), 3, "due clic, un solo tentativo");
+    assert_eq!(b.snapshot.cases.len(), 1);
+    assert_eq!(b.snapshot.cases[0].case.state, State::Todo);
+    let dir = b.dir.clone();
+    drop(b);
+    std::fs::remove_dir_all(dir).unwrap();
 }

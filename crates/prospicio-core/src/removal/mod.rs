@@ -2,5 +2,6 @@
 
 pub mod cases;
 pub mod catalog;
+pub mod contact;
 pub mod send;
 pub mod templates;

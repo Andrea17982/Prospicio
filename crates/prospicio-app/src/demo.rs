@@ -10,6 +10,7 @@ use prospicio_core::engine::{
 use prospicio_core::identity::{Identity, Kind};
 use prospicio_core::removal::cases::{Action, Case, CaseData, CaseKind, State};
 use prospicio_core::removal::catalog::{Difficulty, Entry};
+use prospicio_core::removal::contact::{Health, Plan};
 use prospicio_core::removal::templates::{Facts, draft};
 use prospicio_core::sources::Source;
 use prospicio_core::sources::breaches::Breach;
@@ -184,7 +185,7 @@ fn write_bmp(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
 type Scene = (&'static str, fn(&mut Prospicio));
 
 pub fn capture(dir: &Path) -> Result<(), String> {
-    let scenes: [Scene; 6] = [
+    let scenes: [Scene; 9] = [
         ("newsletter", |a| {
             a.page = 1;
             a.view.segment = accounts::NEWS;
@@ -192,6 +193,27 @@ pub fn capture(dir: &Path) -> Result<(), String> {
         ("site", |a| {
             a.page = 1;
             a.site = Some("bottega-musicale.example".into());
+            a.site_open = true;
+        }),
+        ("trying", |a| {
+            a.page = 1;
+            a.trying = Some("bottega-musicale.example".into());
+        }),
+        ("guasto", |a| {
+            a.page = 4;
+            let key = "bottega-musicale.example";
+            let policy = Some(format!("https://{key}/privacy"));
+            let plan = Plan { contact: None, health: Health::Broken(1014), policy, relay: false };
+            a.plans.insert(key.into(), plan);
+            a.site = Some(key.into());
+            a.site_open = true;
+        }),
+        ("newsletter-altri", |a| {
+            a.page = 4;
+            let key = "ricette-lente.example";
+            let plan = Plan { contact: None, health: Health::Unknown, policy: None, relay: true };
+            a.plans.insert(key.into(), plan);
+            a.site = Some(key.into());
             a.site_open = true;
         }),
         ("compose", |a| {
@@ -235,6 +257,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
                 // Chiude le finestre sovrapposte prima della scena successiva.
                 (app.site_open, app.settings_open) = (false, false);
                 (app.compose.open, app.verify.open) = (false, false);
+                app.trying = None;
                 head.settle(&mut app, 3.0);
                 Ok::<(), String>(())
             };
@@ -345,9 +368,8 @@ mod tests {
         head.settle(&mut app, 2.0);
 
         click(&mut head, &mut app, 1038.0, 270.0);
-        assert!(app.site_open);
-        assert_eq!(app.site.as_deref(), Some("bottega-musicale.example"));
-        app.site_open = false;
+        assert_eq!(app.trying.as_deref(), Some("bottega-musicale.example"), "Elimina prova da solo");
+        app.trying = None;
         head.settle(&mut app, 2.0);
 
         click(&mut head, &mut app, 987.0, 270.0);

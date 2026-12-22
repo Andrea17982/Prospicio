@@ -2854,7 +2854,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "prospicio-app"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "prospicio-core",
  "rfd",
@@ -2865,7 +2865,7 @@ dependencies = [
 
 [[package]]
 name = "prospicio-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -4959,7 +4959,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "postcard",
  "prospicio-core",

@@ -20,7 +20,7 @@ Questi vincoli prevalgono su qualsiasi altra parte del documento.
 4. **Nessun effetto collaterale durante la ricerca.** Vietato qualsiasi controllo che invii email o SMS, avvii un recupero password, crei un account o conti come tentativo di accesso.
 5. **Nessuna elusione.** Niente proxy, rotazione IP, imitazione dell'impronta TLS di un browser o risoluzione di CAPTCHA. User-Agent onesto: `Prospicio/<versione> (+URL del repository)`. Un sito che blocca diventa "Non verificabile".
 6. **Le password non entrano mai nell'app.** L'importazione da file legge solo sito e nome utente (5.2).
-7. **Nessun invio senza conferma.** Ogni richiesta viene mostrata per intero. Con una casella collegata parte da Prospicio dopo il tuo clic, altrimenti dal tuo programma di posta: decisione del 22 dicembre 2026.
+7. **Nessun invio senza consenso.** La prima richiesta viene mostrata per intero. Chi lo sceglie può far partire le successive premendo **Elimina**, solo verso un indirizzo privacy del catalogo o pubblicato dallo stesso sito; negli altri casi il testo viene mostrato. Senza una casella collegata si usa il proprio programma di posta: decisione del 22 dicembre 2026.
 8. **Nessun falso successo.** "Richiesta inviata" lo dichiari tu, oppure lo conferma il server di posta che ha accettato il messaggio. "Cancellato" appare solo dopo una verifica o una tua conferma, e l'interfaccia distingue i due casi.
 9. **Categorie delicate protette.** I siti per adulti, di incontri, di salute e di politica sono esclusi dalla ricerca predefinita. Se li attivi, i risultati restano nascosti finché non premi **Mostra**.
 10. **Mai allegare documenti d'identità in automatico.** Se un sito li chiede, Prospicio spiega come limitare i dati e lascia decidere te.

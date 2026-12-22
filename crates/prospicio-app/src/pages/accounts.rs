@@ -233,7 +233,7 @@ fn account(
         if ui.add(Button::new(label).small()).clicked() {
             acts.push(match r.primary {
                 Primary::Follow(id) => Act::ShowCase(id),
-                _ => Act::Site(r.key.clone()),
+                _ => Act::Delete(r.key.clone()),
             });
         }
     })

@@ -1,17 +1,19 @@
 //! Stato dell'interfaccia, messaggi con il motore e finestre sovrapposte.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use prospicio_core::engine::{Command, Event, Handle, Notice, Primary, Progress, Snapshot};
+use prospicio_core::engine::{Command, Event, Handle, Notice, Progress, Snapshot};
 use prospicio_core::identity::Kind;
 use prospicio_core::removal::cases::{Action, CaseKind};
 use prospicio_core::removal::catalog::Difficulty;
+use prospicio_core::removal::contact::{Contact, Health, Plan};
 use prospicio_core::removal::templates::Draft;
 use prospicio_core::sources::mailbox::{Hosts, MailError, Provider, provider};
 use prospicio_core::sources::passwords::CsvError;
+use prospicio_core::sources::web::{GARANTE, GOOGLE_REMOVAL};
 use rust_glass::Waker;
 use rust_glass::prelude::*;
 use zeroize::Zeroizing;
@@ -33,7 +35,8 @@ pub enum Act {
     Send(Command),
     Toast(Icon, String),
     Verify(String),
-    Site(String),
+    /// Prova a cancellare da solo; se non può, guida la persona.
+    Delete(String),
     ShowCase(i64),
     Compose(i64),
     History(i64, bool),
@@ -96,6 +99,8 @@ struct Confirm {
 enum After {
     Browse(String),
     Compose,
+    /// Richiesta a un indirizzo solo probabile, scelto dalla persona.
+    ComposeTo(String),
 }
 
 /// Esito delle finestre di dialogo, aperte fuori dal thread grafico.
@@ -122,6 +127,13 @@ pub struct Prospicio {
     confirm: Option<Confirm>,
     confirm_open: bool,
     after: Option<After>,
+    /// Sito per cui Prospicio sta provando a fare da solo.
+    pub trying: Option<String>,
+    pub plans: HashMap<String, Plan>,
+    /// Destinatario da inserire nella prossima bozza se manca.
+    guess: Option<String>,
+    /// Pratica il cui invio automatico non è riuscito.
+    send_failed: Option<i64>,
     csv: (usize, usize),
     csv_open: bool,
     search_warned: bool,
@@ -140,6 +152,62 @@ pub fn difficulty_name(t: &Text, d: Difficulty) -> &'static str {
         Difficulty::Hard => t.hard,
         Difficulty::Limited => t.limited,
         Difficulty::Impossible => t.impossible,
+    }
+}
+
+/// Perché Prospicio non ha potuto fare da solo.
+fn obstacle(t: &Text, p: &Plan, connected: bool) -> String {
+    let site = match p.health {
+        Health::Broken(code) => Some(format!("{} ({code}). {}", t.down_broken, t.down_theirs)),
+        Health::Missing => Some(t.down_missing.to_string()),
+        Health::Unreachable => Some(t.down_silent.to_string()),
+        Health::Works | Health::Unknown => None,
+    };
+    let contact = match &p.contact {
+        Some(c) if connected => format!("{} {}.", t.found_contact, c.email),
+        Some(c) => format!("{} {}. {}", t.found_contact, c.email, t.connect_hint),
+        None => t.no_contact.to_string(),
+    };
+    site.into_iter().chain([contact]).collect::<Vec<_>>().join(" ")
+}
+
+/// Cosa resta da provare quando il sito è guasto o non pubblica un indirizzo.
+fn options(
+    ui: &mut Ui,
+    t: &Text,
+    key: &str,
+    p: &Plan,
+    acts: &mut Vec<Act>,
+    after: &mut Option<(CaseKind, After)>,
+) {
+    let line = |ui: &mut Ui, text: &str, button: Option<&str>| {
+        let mut clicked = false;
+        ui.horizontal(|ui| {
+            let width = ui.available_width() - 90.0;
+            ui.vertical(width, |ui| ui.label(&format!("•  {text}")));
+            clicked = button.is_some_and(|b| ui.add(quiet(b)).clicked());
+        });
+        clicked
+    };
+    if p.contact.is_none() {
+        let address = format!("privacy@{key}");
+        if line(ui, &format!("{} {address}. {}", t.opt_guess, t.opt_guess_d), Some(t.try_it)) {
+            *after = Some((CaseKind::Delete, After::ComposeTo(address)));
+        }
+    }
+    if let Some(policy) = &p.policy
+        && line(ui, t.opt_policy, Some(t.open))
+    {
+        acts.push(Act::Open(policy.clone()));
+    }
+    if p.health.down() {
+        line(ui, t.opt_wait, None);
+    }
+    if line(ui, t.opt_google, Some(t.open)) {
+        acts.push(Act::Open(GOOGLE_REMOVAL.into()));
+    }
+    if line(ui, t.opt_garante, Some(t.open)) {
+        acts.push(Act::Open(GARANTE.into()));
     }
 }
 
@@ -162,6 +230,10 @@ impl Prospicio {
             confirm: None,
             confirm_open: false,
             after: None,
+            trying: None,
+            plans: HashMap::new(),
+            guess: None,
+            send_failed: None,
             csv: (0, 0),
             csv_open: false,
             search_warned: false,
@@ -219,6 +291,10 @@ impl Prospicio {
                         open_link(&url);
                         self.page = CASES;
                     }
+                    Some(After::ComposeTo(address)) => {
+                        self.guess = Some(address);
+                        self.prepare(id);
+                    }
                     Some(After::Compose) | None => self.prepare(id),
                 },
                 Event::DraftReady { case, mut draft, english, from } => {
@@ -227,17 +303,32 @@ impl Prospicio {
                     if old.open && old.case == case && !old.draft.to.trim().is_empty() {
                         draft.to.clone_from(&old.draft.to);
                     }
+                    if let Some(address) = self.guess.take()
+                        && draft.to.is_empty()
+                    {
+                        draft.to = address;
+                    }
                     let language = usize::from(english);
-                    self.compose =
-                        Compose { open: true, case, draft, language, from, busy: false, failed: false };
+                    let failed = self.send_failed.take() == Some(case);
+                    self.compose = Compose { open: true, case, draft, language, from, busy: false, failed };
                 }
-                Event::MailSent(result) => {
-                    self.compose.busy = false;
-                    self.compose.failed = result.is_err();
+                Event::Planned { site_key, case, plan, sending } => {
+                    self.planned(ctx, site_key, case, plan, sending);
+                }
+                Event::MailSent { case, to, result } => {
+                    let here = self.compose.open && self.compose.case == case;
+                    if here {
+                        self.compose.busy = false;
+                        self.compose.failed = result.is_err();
+                        self.compose.open = result.is_err();
+                    }
                     if result.is_ok() {
-                        self.compose.open = false;
                         self.page = CASES;
-                        ctx.toast(Some(Icon::Check), t.sent_ok);
+                        ctx.toast(Some(Icon::Check), format!("{} {to}", t.sent_to));
+                    } else if !here {
+                        // L'invio automatico non è riuscito: la persona vede il testo e decide.
+                        self.send_failed = Some(case);
+                        self.prepare(case);
                     }
                 }
                 Event::OpenUrl(url) => {
@@ -246,6 +337,7 @@ impl Prospicio {
                 Event::Notice(n) => self.notice(ctx, n),
                 Event::Wiped => {
                     self.view = View::default();
+                    self.plans.clear();
                     ctx.toast(Some(Icon::Check), t.n_wiped);
                 }
             }
@@ -261,6 +353,36 @@ impl Prospicio {
                 }
             }
         }
+    }
+
+    fn planned(&mut self, ctx: &mut Context, site_key: String, case: i64, plan: Plan, sending: bool) {
+        let t = self.t();
+        let c = &mut self.compose;
+        if c.open
+            && c.case == case
+            && c.draft.to.trim().is_empty()
+            && let Some(found) = &plan.contact
+        {
+            c.draft.to.clone_from(&found.email);
+        }
+        let can_send = plan.contact.is_some() && !self.snap.mailboxes.is_empty();
+        self.plans.insert(site_key.clone(), plan);
+        if self.trying.as_ref() == Some(&site_key) {
+            self.trying = None;
+            if sending {
+                self.page = CASES;
+                ctx.toast(Some(Icon::Mail), t.sending);
+            } else if can_send {
+                self.prepare(case);
+            } else {
+                self.show_site(site_key);
+            }
+        }
+    }
+
+    fn show_site(&mut self, key: String) {
+        self.site = Some(key);
+        self.site_open = true;
     }
 
     fn notice(&self, ctx: &mut Context, n: Notice) {
@@ -312,9 +434,10 @@ impl Prospicio {
             Act::Send(c) => self.send(c),
             Act::Toast(icon, message) => ctx.toast(Some(icon), message),
             Act::Verify(email) => self.open_verify(email, false),
-            Act::Site(key) => {
-                self.site = Some(key);
-                self.site_open = true;
+            Act::Delete(key) => {
+                self.site_open = false;
+                self.trying = Some(key.clone());
+                self.send(Command::Delete(key));
             }
             Act::ShowCase(id) => {
                 self.view.history = Some(id);
@@ -494,6 +617,27 @@ impl Prospicio {
         }
     }
 
+    fn trying_modal(&mut self, ctx: &mut Context) {
+        let t = self.t();
+        let Some(key) = self.trying.clone() else { return };
+        let name = self.snap.sites.iter().find(|r| r.key == key).map_or(key.as_str(), |r| r.name.as_str());
+        let (mut open, mut cancel) = (true, false);
+        modal(ctx, Id::new("trying"), &mut open, 420.0, |ui| {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.subheading(t.trying);
+            });
+            ui.label(&format!("{} {name}.", t.trying_d));
+            ui.space(8.0);
+            let width = ui.available_width();
+            cancel = ui.add(Button::new(t.cancel).width(width)).clicked();
+        });
+        if cancel || !open {
+            self.trying = None;
+            self.send(Command::CancelDelete(key));
+        }
+    }
+
     fn site_sheet(&mut self, ctx: &mut Context, acts: &mut Vec<Act>) {
         let t = self.t();
         let snap = self.snap.clone();
@@ -503,6 +647,13 @@ impl Prospicio {
         let entry = row.and_then(|r| r.entry.clone()).or_else(|| case.and_then(|c| c.entry.clone()));
         let name =
             row.map(|r| r.name.clone()).or_else(|| case.map(|c| c.name.clone())).unwrap_or(key.clone());
+        let plan = self.plans.get(&key).cloned();
+        if plan.as_ref().is_some_and(|p| p.relay) {
+            self.relay_sheet(ctx, &key, case.map(|c| c.case.id), acts);
+            return;
+        }
+        let down = plan.as_ref().is_some_and(|p| p.health.down());
+        let contact = plan.as_ref().and_then(|p| p.contact.clone());
         let height = (ctx.screen.height() - 120.0).min(560.0);
         let mut open = self.site_open;
         let mut after = None;
@@ -512,6 +663,43 @@ impl Prospicio {
             ui.secondary(&format!("{key} · {level}"));
             let body = (ui.available_height() - 104.0).max(120.0);
             ScrollArea::new().id("site-body").height(body).fade(12.0, 24.0).show(ui, |ui| {
+                let connected = !snap.mailboxes.is_empty();
+                if let Some(p) = &plan
+                    && (down || p.contact.is_none() || !connected)
+                {
+                    ui.strong(t.cannot_alone);
+                    ui.label(&obstacle(t, p, connected));
+                    ui.space(6.0);
+                    if down || p.contact.is_none() {
+                        ui.strong(t.options);
+                        options(ui, t, &key, p, acts, &mut after);
+                        ui.space(6.0);
+                    }
+                }
+                // Con il sito guasto i passaggi normali non si possono seguire.
+                if !down {
+                    ui.strong(t.steps);
+                    let note = entry.as_ref().and_then(|e| {
+                        if snap.english {
+                            e.notes.clone()
+                        } else {
+                            e.notes_it.clone().or_else(|| e.notes.clone())
+                        }
+                    });
+                    let impossible = entry.as_ref().is_some_and(|e| e.difficulty == Difficulty::Impossible);
+                    let first = if impossible { t.imp_text } else { t.step_open };
+                    let mut steps = vec![first.to_string()];
+                    steps.push(note.clone().unwrap_or_else(|| t.step_find.into()));
+                    steps.push(t.step_back.into());
+                    for (n, step) in steps.iter().enumerate() {
+                        ui.label(&format!("{}.  {step}", n + 1));
+                    }
+                    let foreign = entry.as_ref().is_some_and(|e| e.notes_it.is_none());
+                    if note.is_some() && !snap.english && foreign {
+                        ui.caption(t.english_notes);
+                    }
+                    ui.space(6.0);
+                }
                 if let Some(r) = row {
                     ui.strong(t.found_by);
                     for reason in r.reasons.iter().take(8) {
@@ -525,58 +713,34 @@ impl Prospicio {
                             }
                         });
                     }
-                    ui.space(6.0);
-                }
-                ui.strong(t.steps);
-                let mut steps: Vec<String> = Vec::new();
-                let by_mail = row.is_some_and(|r| r.primary == Primary::Request);
-                let note = entry.as_ref().and_then(|e| {
-                    if snap.english {
-                        e.notes.clone()
-                    } else {
-                        e.notes_it.clone().or_else(|| e.notes.clone())
-                    }
-                });
-                match &entry {
-                    Some(e) if e.difficulty == Difficulty::Impossible => steps.push(t.imp_text.into()),
-                    _ if by_mail => steps.push(t.step_mail.into()),
-                    _ => steps.push(t.step_open.into()),
-                }
-                match &note {
-                    Some(n) => steps.push(n.clone()),
-                    None if !by_mail => steps.push(t.step_find.into()),
-                    None => {}
-                }
-                steps.push(t.step_back.into());
-                for (n, step) in steps.iter().enumerate() {
-                    ui.label(&format!("{}.  {step}", n + 1));
-                }
-                if note.is_some() && !snap.english && entry.as_ref().is_some_and(|e| e.notes_it.is_none()) {
-                    ui.caption(t.english_notes);
                 }
             });
             let page = entry.as_ref().map_or_else(
                 || format!("https://{key}/"),
                 |e| e.url_it.clone().filter(|_| !snap.english).unwrap_or_else(|| e.url.clone()),
             );
-            let mail_first = entry.as_ref().is_some_and(|e| {
+            let hard = entry.as_ref().is_some_and(|e| {
                 e.difficulty == Difficulty::Impossible
                     || (e.difficulty == Difficulty::Hard && e.email.is_some())
             });
+            let mail_first = down || (hard && contact.is_some());
+            let (write, browse) =
+                ((CaseKind::Delete, After::Compose), (CaseKind::Delete, After::Browse(page)));
             ui.horizontal(|ui| {
                 let half = (ui.available_width() - 10.0) / 2.0;
-                let first = if mail_first { t.write_mail } else { t.open_page };
-                let second = if mail_first { t.open_page } else { t.write_mail };
-                if ui.add(primary(first).width(half)).clicked() {
-                    after = Some((CaseKind::Delete, mail_first));
+                let (one, two) = if mail_first { (write, browse) } else { (browse, write) };
+                let labels =
+                    if mail_first { [t.write_mail, t.open_page] } else { [t.open_page, t.write_mail] };
+                if ui.add(primary(labels[0]).width(half)).clicked() {
+                    after = Some(one);
                 }
-                if ui.add(Button::new(second).width(half)).clicked() {
-                    after = Some((CaseKind::Delete, !mail_first));
+                if ui.add(Button::new(labels[1]).width(half)).clicked() {
+                    after = Some(two);
                 }
             });
             ui.horizontal(|ui| {
                 if ui.add(quiet(t.ask_origin)).clicked() {
-                    after = Some((CaseKind::Access, true));
+                    after = Some((CaseKind::Access, After::Compose));
                 }
                 if row.is_some() && ui.add(quiet(t.not_mine)).clicked() {
                     let value = prospicio_core::store::Ownership::NotMine;
@@ -584,12 +748,52 @@ impl Prospicio {
                     self.site_open = false;
                 }
             });
-            if let Some((kind, mail)) = after {
-                self.after = Some(if mail { After::Compose } else { After::Browse(page) });
-                self.send(Command::OpenCase { site_key: key.clone(), kind });
-            }
         });
-        self.site_open = open && self.site_open && after.is_none();
+        self.site_open &= open;
+        if let Some((kind, next)) = after {
+            self.after = Some(next);
+            self.site_open = false;
+            self.send(Command::OpenCase { site_key: key, kind });
+        }
+    }
+
+    /// Il dominio spedisce newsletter per altri: non c'è un account, ma si può uscire dalla lista.
+    fn relay_sheet(&mut self, ctx: &mut Context, key: &str, case: Option<i64>, acts: &mut Vec<Act>) {
+        let t = self.t();
+        let snap = self.snap.clone();
+        let senders: Vec<&str> = snap
+            .newsletters
+            .iter()
+            .filter(|n| n.item.host == key || n.item.host.ends_with(&format!(".{key}")))
+            .map(|n| n.item.name.as_str())
+            .take(5)
+            .collect();
+        let (mut open, mut done) = (self.site_open, false);
+        modal(ctx, Id::new("relay"), &mut open, 480.0, |ui| {
+            ui.subheading(t.relay_title);
+            ui.label(&format!("{key} {}", t.relay_d));
+            if !senders.is_empty() {
+                ui.label(&format!("{} {}.", t.relay_from, senders.join(", ")));
+            }
+            ui.space(8.0);
+            ui.horizontal(|ui| {
+                let half = (ui.available_width() - 10.0) / 2.0;
+                if let Some(id) = case {
+                    if ui.add(Button::new(t.discard).width(half)).clicked() {
+                        acts.push(Act::Send(Command::DeleteCase(id)));
+                        done = true;
+                    }
+                } else if ui.add(Button::new(t.close).width(half)).clicked() {
+                    done = true;
+                }
+                if ui.add(primary(t.go_news).width(half)).clicked() {
+                    self.page = ACCOUNTS;
+                    self.view.segment = accounts::NEWS;
+                    done = true;
+                }
+            });
+        });
+        self.site_open = open && !done;
     }
 
     fn verify_modal(&mut self, ctx: &mut Context, acts: &mut Vec<Act>) {
@@ -675,6 +879,12 @@ impl Prospicio {
         let t = self.t();
         let case = self.snap.cases.iter().find(|c| c.case.id == self.compose.case);
         let site = case.map(|c| c.case.site_key.clone());
+        let deletion = case.is_some_and(|c| c.case.kind == CaseKind::Delete);
+        let plan = site.as_ref().and_then(|s| self.plans.get(s));
+        let found: Option<Contact> = plan.and_then(|p| p.contact.clone());
+        let searched = plan.is_some() || self.engine.is_none();
+        let mut auto = self.snap.auto_send;
+        let mut guide = false;
         let c = &mut self.compose;
         let mut open = c.open;
         let lines = if ctx.screen.height() < 700.0 { 10 } else { 15 };
@@ -688,16 +898,32 @@ impl Prospicio {
             });
             let width = ui.available_width();
             ui.add(TextEdit::new(&mut c.draft.to).hint(t.mail_to).icon(Icon::Mail).width(width));
-            if c.draft.to.trim().is_empty() {
-                ui.horizontal(|ui| {
-                    let width = ui.available_width() - 120.0;
-                    ui.vertical(width, |ui| ui.caption(t.mail_no_to));
-                    if let Some(site) = &site
-                        && ui.add(quiet(t.open_site)).clicked()
-                    {
-                        acts.push(Act::Open(format!("https://{site}/")));
-                    }
-                });
+            let to = c.draft.to.trim().to_string();
+            match &found {
+                Some(f) if f.email == to && !f.sure => {
+                    ui.caption(t.to_unsure);
+                }
+                Some(f) if f.email == to && f.page.is_some() => {
+                    ui.caption(t.to_found);
+                }
+                _ if !to.is_empty() => {}
+                _ if !searched => {
+                    ui.caption(t.to_searching);
+                }
+                _ => {
+                    ui.horizontal(|ui| {
+                        let width = ui.available_width() - 210.0;
+                        ui.vertical(width, |ui| ui.caption(t.mail_no_to));
+                        if let Some(site) = &site {
+                            if ui.add(quiet(t.try_privacy)).clicked() {
+                                c.draft.to = format!("privacy@{site}");
+                            }
+                            if ui.add(quiet(t.open_site)).clicked() {
+                                acts.push(Act::Open(format!("https://{site}/")));
+                            }
+                        }
+                    });
+                }
             }
             ui.add(TextEdit::new(&mut c.draft.subject).hint(t.mail_subject).width(width));
             ui.add(TextEdit::new(&mut c.draft.body).rows(lines).width(width));
@@ -722,7 +948,13 @@ impl Prospicio {
                     save = ui.add(quiet(t.save_eml)).clicked();
                     declared = ui.add(quiet(t.i_sent)).clicked();
                 });
+                if deletion {
+                    guide = ui.add(quiet(t.do_it_myself)).clicked();
+                }
             });
+            if deletion && c.from.is_some() && ui.toggle(&mut auto, t.auto_send).changed() {
+                acts.push(Act::Send(Command::SetAutoSend(auto)));
+            }
             ui.horizontal(|ui| {
                 let half = (ui.available_width() - 10.0) / 2.0;
                 if ui.add(Button::new(t.cancel).width(half)).clicked() {
@@ -740,6 +972,11 @@ impl Prospicio {
         c.open &= open;
         let english = c.language == 1;
         let id = c.case;
+        if guide && let Some(site) = site {
+            self.compose.open = false;
+            self.show_site(site);
+            return;
+        }
         if language {
             self.send(Command::PrepareDraft { case: id, english });
             return;
@@ -784,6 +1021,9 @@ impl Prospicio {
         let (mut close, mut export, mut wipe) = (false, false, false);
         let key = &mut self.hibp_key;
         modal(ctx, Id::new("settings"), &mut open, 520.0, |ui| {
+            if ui.ctx.screen.height() < 700.0 {
+                ui.spacing = 5.0;
+            }
             ui.subheading(t.settings);
             ui.horizontal(|ui| {
                 let width = ui.available_width() - 200.0;
@@ -801,6 +1041,13 @@ impl Prospicio {
                 }
             });
             ui.caption(t.sensitive_d);
+            ui.separator();
+            let mut auto = s.auto_send;
+            SettingsRow::new(t.auto_send_all).show(ui, |ui| {
+                if ui.add(Toggle::new(&mut auto)).changed() {
+                    acts.push(Act::Send(Command::SetAutoSend(auto)));
+                }
+            });
             ui.separator();
             if !s.mailboxes.is_empty() {
                 ui.caption(t.mailboxes);
@@ -980,6 +1227,7 @@ impl App for Prospicio {
 
         self.sidebar(ctx, side);
         self.bars(ctx, main);
+        self.trying_modal(ctx);
         self.site_sheet(ctx, &mut acts);
         self.verify_modal(ctx, &mut acts);
         self.compose_modal(ctx, &mut acts);

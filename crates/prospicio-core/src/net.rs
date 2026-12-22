@@ -7,6 +7,8 @@ use reqwest::{Client, Method, redirect};
 use url::Url;
 
 pub const MAX_BODY: usize = 512 * 1024;
+/// L'indirizzo privacy sta spesso in fondo: qui serve la pagina intera.
+const MAX_PAGE: usize = 3 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Clone)]
@@ -79,6 +81,31 @@ impl Net {
             return self.once(&url, &req).await;
         }
         first
+    }
+
+    /// Legge una pagina pubblica seguendo i reindirizzamenti, solo verso indirizzi ammessi.
+    pub async fn page(&self, address: &str) -> Result<(Url, Reply), NetError> {
+        let mut url = Url::parse(address).map_err(|_| NetError::Forbidden)?;
+        for _ in 0..6 {
+            if !self.loopback_only {
+                if url.scheme() == "http" {
+                    let _ = url.set_scheme("https");
+                }
+                if crate::domain::safe_https(url.as_str()).is_none() {
+                    return Err(NetError::Forbidden);
+                }
+            }
+            let headers =
+                vec![("accept", "text/html,*/*;q=0.8".into()), ("accept-language", "it,en;q=0.8".into())];
+            let request = Request { url: url.as_str(), headers, limit: Some(MAX_PAGE), ..Request::default() };
+            let reply = self.send(request).await?;
+            let next = reply.headers.get("location").and_then(|v| v.to_str().ok());
+            match next.filter(|_| (300..400).contains(&reply.status)).and_then(|n| url.join(n).ok()) {
+                Some(to) => url = to,
+                None => return Ok((url, reply)),
+            }
+        }
+        Err(NetError::Network)
     }
 
     async fn once(&self, url: &Url, req: &Request<'_>) -> Result<Reply, NetError> {

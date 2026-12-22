@@ -4,13 +4,15 @@ Ultimo aggiornamento: 22 dicembre 2026.
 
 ## Stato
 
-Versione 1.0.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
+Versione 1.1.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
 
 ## Decisioni prese dopo la specifica
 
 - Nessun limite al numero di email, username e nomi.
 - Icona: l'investigatore della navigazione in incognito.
-- Con una casella collegata le richieste partono da Prospicio via SMTP, dopo aver mostrato il testo completo.
+- **Elimina** prova prima da solo: cerca l'indirizzo privacy (catalogo, poi informativa del sito) e prepara o invia la richiesta. Se non può, guida la persona; se il sito è guasto, elenca le alternative.
+- L'invio senza chiedere è spento finché la persona non lo attiva, e vale solo per indirizzi sicuri (`Contact::sure`).
+- I domini che spediscono newsletter per altri (`RELAYS` in `contact.rs`) non sono account. Caso di partenza: `vresp.com`, che risponde con l'errore Cloudflare 1014.
 - Accesso Microsoft non incluso: non è stata trovata una conferma affidabile che l'email restituita sia verificata. Chi usa Outlook verifica un altro indirizzo.
 - Accesso Google disponibile solo se si compila con `PROSPICIO_GOOGLE_CLIENT_ID` e `PROSPICIO_GOOGLE_CLIENT_SECRET`.
 - I controlli email sono 12 e non 30: sono entrati solo quelli provati uno per uno.
@@ -30,6 +32,8 @@ PC di sviluppo, Windows 11, versione release, 22 dicembre 2026.
 | Ricerca, username comune | 28,2 s | 45 s |
 
 Le due ricerche precedono l'esclusione delle copie d'archivio da WhatsMyName.
+
+Ricerca del contatto privacy, 29 siti reali: trovato in 18, di cui 11 sicuri. Di solito meno di 3 secondi, fino a 24 se il sito non risponde.
 
 ## Non verificato
 

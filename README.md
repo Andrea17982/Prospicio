@@ -21,10 +21,13 @@ L'eseguibile non è firmato: Windows può mostrare un avviso. Scegli **Ulteriori
 
 | Se trova | Prospicio |
 | --- | --- |
-| Un account da cancellare | apre la pagina giusta tra oltre 2.600 siti e mostra i passaggi |
-| Un sito che vuole un'email | prepara la richiesta di cancellazione GDPR completa: la rivedi e la invii con un clic |
+| Un account da cancellare | prova da solo: trova l'indirizzo privacy e invia la richiesta GDPR completa |
+| Un account che devi chiudere tu | apre la pagina giusta tra oltre 2.600 siti e mostra i passaggi |
+| Un sito guasto o senza contatti | ti dice cosa non va e cosa puoi ancora provare |
 | Una newsletter | ti disiscrive con un clic, anche da tutte insieme |
 | Una pagina che parla di te | prepara la richiesta al sito e ti guida alla rimozione da Google |
+
+La prima richiesta la rivedi per intero. Poi puoi scegliere di farle partire subito quando premi **Elimina**.
 
 Dopo l'invio segue le scadenze, prepara il sollecito e controlla se il profilo è sparito davvero.
 

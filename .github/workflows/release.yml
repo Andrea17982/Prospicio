@@ -24,9 +24,9 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\prospicio.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target\release\prospicio.exe dist\prospicio.exe
-          Get-FileHash dist\*.exe -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
-            Set-Content dist\SHA256SUMS.txt
+          $lines = Get-FileHash dist\*.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
+          Set-Content dist\SHA256SUMS.txt (($lines -join "`n") + "`n") -NoNewline
       - name: Pubblicazione
         shell: pwsh
         env:

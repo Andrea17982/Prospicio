@@ -20,6 +20,7 @@ use crate::net::Net;
 use crate::ownership::{self, Google};
 use crate::removal::cases::{Action, Case, CaseData, CaseKind, ClosedBy, Group, State};
 use crate::removal::catalog::{Catalog, Difficulty, Entry};
+use crate::removal::contact::{self, Contact, Plan, is_relay};
 use crate::removal::send;
 use crate::removal::templates::{Draft, Facts, draft};
 use crate::scan::{HostGate, Outcome, run_all};
@@ -67,6 +68,11 @@ pub enum Command {
         kind: CaseKind,
     },
     OpenCases(Vec<String>),
+    /// Prova a fare tutto da solo: cerca a chi scrivere e, se la persona lo ha scelto, invia.
+    Delete(String),
+    CancelDelete(String),
+    /// Dopo la prima richiesta vista per intero, le successive partono senza chiedere.
+    SetAutoSend(bool),
     AddPage(String),
     CaseAction(i64, Action),
     DeleteCase(i64),
@@ -95,10 +101,29 @@ pub enum Event {
     Snapshot(Arc<Snapshot>),
     Progress(Progress),
     Verified(Result<String, MailError>),
-    CsvImported { sites: usize, others: usize },
+    CsvImported {
+        sites: usize,
+        others: usize,
+    },
     CaseOpened(i64),
-    DraftReady { case: i64, draft: Draft, english: bool, from: Option<String> },
-    MailSent(Result<(), String>),
+    DraftReady {
+        case: i64,
+        draft: Draft,
+        english: bool,
+        from: Option<String>,
+    },
+    /// Esito della ricerca di un contatto. `sending`: la richiesta sta già partendo da sola.
+    Planned {
+        site_key: String,
+        case: i64,
+        plan: Plan,
+        sending: bool,
+    },
+    MailSent {
+        case: i64,
+        to: String,
+        result: Result<(), String>,
+    },
     OpenUrl(String),
     Notice(Notice),
     Wiped,
@@ -213,6 +238,7 @@ pub struct Snapshot {
     pub mailboxes: Vec<String>,
     pub hibp_key: bool,
     pub google: bool,
+    pub auto_send: bool,
     pub sites: Vec<SiteRow>,
     pub breaches: Vec<BreachRow>,
     pub newsletters: Vec<NewsletterRow>,
@@ -236,6 +262,7 @@ enum Internal {
     ScanDone,
     Verified { result: Result<String, MailError>, remember: Option<(Hosts, Secret)> },
     Sent { case: i64, draft: Draft, english: bool, result: Result<(), String> },
+    Planned { case: i64, site_key: String, plan: Plan },
     Rechecked { case: i64, outcome: Outcome },
     Unsubscribed { host: String, ok: bool },
     UnsubscribeDone { done: usize, failed: usize },
@@ -315,6 +342,10 @@ struct Engine {
     /// Riapertura dopo una chiusura a metà ricerca.
     resumable: bool,
     csv: Option<PathBuf>,
+    /// Risultati della ricerca dei contatti, tenuti finché l'app è aperta.
+    plans: HashMap<String, Plan>,
+    /// Siti per cui la persona ha premuto Elimina e non ha annullato.
+    deleting: HashSet<String>,
     dirty: bool,
 }
 
@@ -361,6 +392,8 @@ impl Engine {
             progress: Progress::default(),
             resumable,
             csv: None,
+            plans: HashMap::new(),
+            deleting: HashSet::new(),
             dirty: true,
         })
     }
@@ -501,6 +534,20 @@ impl Engine {
                     self.open_case(key, CaseKind::Delete, None)?;
                 }
             }
+            Command::Delete(site_key) => {
+                let id = self.open_case(site_key.clone(), CaseKind::Delete, None)?;
+                self.publish()?;
+                // Un secondo clic non deve far partire due richieste.
+                if self.deleting.insert(site_key.clone()) {
+                    self.look_for_contact(id, site_key)?;
+                }
+            }
+            Command::CancelDelete(site_key) => {
+                self.deleting.remove(&site_key);
+            }
+            Command::SetAutoSend(on) => {
+                self.store.set_setting("auto-send", if on { "1" } else { "0" })?;
+            }
             Command::AddPage(url) => {
                 if let (Some(url), Some(host)) = (safe_https(&url), host_of(&url)) {
                     let key = self.catalog.site_key(&host);
@@ -606,13 +653,20 @@ impl Engine {
                 self.emit(Event::Verified(result));
             }
             Internal::Sent { case, draft, english, result } => {
+                let to = draft.to;
                 if result.is_ok() {
                     self.act(case, Action::MarkSent, |d| {
-                        d.address = Some(draft.to);
+                        d.address = Some(to.clone());
                         d.english = english;
                     })?;
                 }
-                self.emit(Event::MailSent(result));
+                self.publish()?;
+                self.emit(Event::MailSent { case, to, result });
+            }
+            Internal::Planned { case, site_key, plan } => {
+                self.plans.insert(site_key.clone(), plan.clone());
+                let sending = self.deleting.remove(&site_key) && self.send_alone(case, &plan)?;
+                self.emit(Event::Planned { site_key, case, plan, sending });
             }
             Internal::Rechecked { case, outcome } => match outcome {
                 Outcome::Found => self.act(case, Action::CheckPresent, |_| {})?,
@@ -867,7 +921,7 @@ impl Engine {
         let at = now();
         self.store.batch(|store| {
             for s in list {
-                if s.signup || s.receipt {
+                if (s.signup || s.receipt) && !is_relay(&s.host) {
                     store.add_finding(&Finding {
                         site_key: self.catalog.site_key(&s.host),
                         source: Source::Mailbox,
@@ -1004,10 +1058,49 @@ impl Engine {
         list.iter().find(|m| identifiers.contains(&m.email)).or(list.first()).cloned()
     }
 
-    fn prepare(&mut self, id: i64, english: bool) -> rusqlite::Result<()> {
-        let Some(case) = self.store.cases()?.into_iter().find(|c| c.id == id) else {
-            return Ok(());
-        };
+    fn case(&self, id: i64) -> rusqlite::Result<Option<Case>> {
+        Ok(self.store.cases()?.into_iter().find(|c| c.id == id))
+    }
+
+    /// Indirizzo già usato nella pratica o presente nel catalogo.
+    fn known_contact(&mut self, case: &Case) -> Option<Contact> {
+        let email = case.data.address.clone().filter(|a| !a.trim().is_empty());
+        let email = email.or_else(|| self.entry(&case.site_key)?.email.clone())?;
+        Some(Contact { email, sure: true, page: None })
+    }
+
+    fn look_for_contact(&mut self, id: i64, site_key: String) -> rusqlite::Result<()> {
+        let Some(case) = self.case(id)? else { return Ok(()) };
+        let known = self.known_contact(&case);
+        let home = format!("https://{site_key}/");
+        let page = self.entry(&site_key).map_or_else(|| home.clone(), |e| e.url.clone());
+        let (net, tx) = (self.config.net.clone(), self.internal.clone());
+        tokio::spawn(async move {
+            let plan = contact::plan(&net, &site_key, &home, &page, known).await;
+            let _ = tx.send(Internal::Planned { case: id, site_key, plan });
+        });
+        Ok(())
+    }
+
+    /// Invia senza chiedere solo se la persona lo ha scelto, l'indirizzo è sicuro e la richiesta è la prima.
+    fn send_alone(&mut self, id: i64, plan: &Plan) -> rusqlite::Result<bool> {
+        let Some(contact) = plan.contact.as_ref().filter(|c| c.sure) else { return Ok(false) };
+        let Some(case) = self.case(id)? else { return Ok(false) };
+        let first = matches!(case.state, State::Todo | State::InProgress) && case.sent_at.is_none();
+        if !first || self.store.setting("auto-send").as_deref() != Some("1") {
+            return Ok(false);
+        }
+        let english = case.data.english;
+        let (draft, from) = self.write(&case, english, &contact.email)?;
+        if from.is_none() {
+            return Ok(false);
+        }
+        self.send_draft(id, draft, english);
+        Ok(true)
+    }
+
+    /// Testo completo della richiesta e casella da cui può partire.
+    fn write(&self, case: &Case, english: bool, to: &str) -> rusqlite::Result<(Draft, Option<String>)> {
         let identifiers = self.identifiers(&case.site_key)?;
         let identities = self.store.identities()?;
         let name = identities.iter().find(|i| i.kind == Kind::Name).map_or("", |i| i.value.as_str());
@@ -1020,18 +1113,30 @@ impl Engine {
             reminder_of: sent.as_deref(),
             english,
         };
-        let draft = draft(case.kind, &facts, case.data.address.as_deref().unwrap_or_default());
         let from = self.sender_for(&identifiers).map(|m| m.email);
+        Ok((draft(case.kind, &facts, to), from))
+    }
+
+    fn prepare(&mut self, id: i64, english: bool) -> rusqlite::Result<()> {
+        let Some(case) = self.case(id)? else { return Ok(()) };
+        let planned = self.plans.get(&case.site_key).cloned();
+        let contact = self.known_contact(&case).or_else(|| planned.as_ref()?.contact.clone());
+        let to = contact.map(|c| c.email).unwrap_or_default();
+        let (draft, from) = self.write(&case, english, &to)?;
+        let search = to.is_empty() && planned.is_none();
         self.emit(Event::DraftReady { case: id, draft, english, from });
+        // Il testo si può già leggere mentre Prospicio cerca il destinatario.
+        if search {
+            self.look_for_contact(id, case.site_key)?;
+        }
         Ok(())
     }
 
     fn send_draft(&self, case: i64, draft: Draft, english: bool) {
         let identifiers = self
-            .store
-            .cases()
+            .case(case)
             .ok()
-            .and_then(|l| l.into_iter().find(|c| c.id == case))
+            .flatten()
             .and_then(|c| self.identifiers(&c.site_key).ok())
             .unwrap_or_default();
         let sender = self.sender_for(&identifiers).and_then(|m| Some((self.password(&m.email)?, m)));
@@ -1166,6 +1271,10 @@ impl Engine {
         let mut sites = Vec::with_capacity(order.len());
         for key in order {
             let list = groups.remove(&key).unwrap_or_default();
+            // Chi spedisce newsletter per altri non è un account, anche se una vecchia ricerca lo ha salvato.
+            if is_relay(&key) && list.iter().all(|f| f.source == Source::Mailbox) {
+                continue;
+            }
             let entry = self.entry(&key);
             let about = |c: &&Case| c.site_key == key && c.kind == CaseKind::Delete;
             let open = cases.iter().filter(about).find(|c| c.state != State::Done).map(|c| c.id);
@@ -1257,6 +1366,7 @@ impl Engine {
             mailboxes,
             hibp_key: self.hibp_key().is_some(),
             google: self.config.google.is_some(),
+            auto_send: self.store.setting("auto-send").as_deref() == Some("1"),
             sites,
             breaches,
             newsletters,
@@ -1319,6 +1429,8 @@ impl Engine {
         self.progress = Progress::default();
         self.resumable = false;
         self.csv = None;
+        self.plans.clear();
+        self.deleting.clear();
         if path.exists() {
             self.notice(Notice::Storage("impossibile eliminare l'archivio".into()));
             return;

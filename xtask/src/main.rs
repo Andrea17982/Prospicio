@@ -1,6 +1,7 @@
 //! `cargo run -p xtask -- data`: scarica le liste da commit fissati, le valida e le normalizza.
 //! `cargo run --release -p xtask -- probe`: prova manuale sui siti reali. Legge gli username dallo
 //! standard input, uno per riga, e misura i tempi. Usala solo con i tuoi.
+//! `cargo run --release -p xtask -- contacts`: legge domini e mostra il contatto privacy trovato.
 
 use std::path::Path;
 use std::process::Command;
@@ -10,6 +11,7 @@ use std::time::Instant;
 use prospicio_core::domain::{host_of, registrable, safe_https};
 use prospicio_core::net::Net;
 use prospicio_core::removal::catalog::{CatalogFile, Difficulty, Entry};
+use prospicio_core::removal::contact::plan;
 use prospicio_core::scan::{HostGate, Outcome, run_all};
 use prospicio_core::sources::username::{self, Site, SitesFile};
 use serde_json::Value;
@@ -25,7 +27,8 @@ fn main() -> Res<()> {
     match std::env::args().nth(1).as_deref() {
         Some("data") => {}
         Some("probe") => return probe(),
-        _ => return Err("uso: cargo run -p xtask -- data | probe".into()),
+        Some("contacts") => return contacts(),
+        _ => return Err("uso: cargo run -p xtask -- data | probe | contacts".into()),
     }
     let wmn = download(&format!("WebBreacher/WhatsMyName/{WMN_COMMIT}/wmn-data.json"))?;
     let jdm = download(&format!("jdm-contrib/jdm/{JDM_COMMIT}/_data/sites.json"))?;
@@ -147,6 +150,25 @@ fn catalog(data: &Value) -> Res<()> {
     entries.sort_by_key(main);
     println!("JustDeleteMe: {} voci, {dropped} scartate", entries.len());
     save("justdeleteme.bin", &CatalogFile { commit: JDM_COMMIT.into(), entries })
+}
+
+/// Legge domini dallo standard input e mostra quale contatto privacy trova Prospicio.
+fn contacts() -> Res<()> {
+    let hosts: Vec<String> =
+        std::io::stdin().lines().map_while(Result::ok).filter_map(|l| host_of(&l)).collect();
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async {
+        let net = Net::new()?;
+        for host in hosts {
+            let (home, start) = (format!("https://{host}/"), Instant::now());
+            let p = plan(&net, &host, &home, &home, None).await;
+            let contact = p.contact.map_or("nessuno".into(), |c| {
+                format!("{} ({})", c.email, if c.sure { "sicuro" } else { "da controllare" })
+            });
+            println!("{host}: {contact} · {:?} · {:.1?}", p.health, start.elapsed());
+        }
+        Ok(())
+    })
 }
 
 fn probe() -> Res<()> {

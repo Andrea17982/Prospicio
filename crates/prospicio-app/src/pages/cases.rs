@@ -66,11 +66,14 @@ fn main_button(t: &'static Text, c: &CaseRow) -> Option<(&'static str, Act)> {
     let id = c.case.id;
     let act = |a| Act::Send(Command::CaseAction(id, a));
     Some(match c.case.state {
-        State::Todo if c.case.kind == CaseKind::Delete => (t.go_on, Act::Site(c.case.site_key.clone())),
+        State::Todo if c.case.kind == CaseKind::Delete => (t.go_on, Act::Delete(c.case.site_key.clone())),
         State::Todo => (t.write_mail, Act::Compose(id)),
         State::InProgress => (t.did_it, act(Action::SaysDone)),
         State::Sent | State::Waiting => (t.they_did, act(Action::SaysDone)),
         State::Expired => (t.reminder, Act::Compose(id)),
+        State::Refused | State::StillPresent if c.case.kind == CaseKind::Delete => {
+            (t.retry, Act::Delete(c.case.site_key.clone()))
+        }
         State::Refused | State::StillPresent => (t.retry, act(Action::Start)),
         State::ToVerify if c.recheckable => (t.check_now, Act::Send(Command::Recheck(id))),
         State::ToVerify => (t.confirm_gone, act(Action::ConfirmDone)),
@@ -85,6 +88,9 @@ fn menu(ui: &mut Ui, t: &'static Text, c: &CaseRow, history: bool, acts: &mut Ve
     let mut items: Vec<(Icon, &str, Act)> = Vec::new();
     if matches!(state, State::InProgress | State::Refused | State::StillPresent) {
         items.push((Icon::Mail, t.write_mail, Act::Compose(id)));
+    }
+    if state == State::InProgress && c.case.kind == CaseKind::Delete {
+        items.push((Icon::Info, t.cannot, Act::Delete(c.case.site_key.clone())));
     }
     if matches!(state, State::Sent | State::Waiting | State::Expired) {
         if !c.case.data.extended {
