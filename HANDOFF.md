@@ -4,7 +4,7 @@ Ultimo aggiornamento: 22 dicembre 2026.
 
 ## Stato
 
-Versione 1.2.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
+Versione 1.3.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
 
 ## Decisioni prese dopo la specifica
 
@@ -16,7 +16,9 @@ Versione 1.2.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenz
 - Accesso Microsoft non incluso: non è stata trovata una conferma affidabile che l'email restituita sia verificata. Chi usa Outlook verifica un altro indirizzo.
 - Accesso Google disponibile solo se si compila con `PROSPICIO_GOOGLE_CLIENT_ID` e `PROSPICIO_GOOGLE_CLIENT_SECRET`.
 - I controlli email sono 12 e non 30: sono entrati solo quelli provati uno per uno.
-- **Scheda ricostruita** (`sources/dossier.rs`): richiesta che partiva da nome, città e username di chiunque. Limitata a email verificate e profili confermati, perché altrimenti servirebbe a schedare altre persone. Niente archivi rubati e niente accesso non ufficiale alle rubriche condivise.
+- **Scheda ricostruita** (`sources/dossier.rs`): richiesta che partiva da nome, città e username di chiunque. Limitata a email verificate e profili confermati, perché altrimenti servirebbe a schedare altre persone. Dalla 1.3.0 è un modulo che si riempie da solo. Niente archivi rubati e niente accesso non ufficiale alle rubriche condivise.
+- **Verifica del telefono**: scartata. Un SMS richiede un servizio a pagamento con un server, e le fonti sulle violazioni non offrono una ricerca per numero. Il telefono si confronta soltanto.
+- **Email su GitHub**: il profilo pubblico la nasconde a chi non accede. Si usano i commit pubblici, che GitHub collega all'account proprietario dell'email.
 
 ## Misure
 
@@ -36,7 +38,7 @@ Le due ricerche precedono l'esclusione delle copie d'archivio da WhatsMyName.
 
 Ricerca del contatto privacy, 29 siti reali: trovato in 18, di cui 11 sicuri. Di solito meno di 3 secondi, fino a 24 se il sito non risponde.
 
-Scheda ricostruita: 1,3 secondi con un'email e due username di prova.
+Scheda ricostruita: circa 2,5 secondi con un'email di prova.
 
 ## Non verificato
 

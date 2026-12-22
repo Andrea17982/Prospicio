@@ -213,6 +213,7 @@ fn dossier() -> Dossier {
         ],
         profiles: vec![profile("Mastodon", false), profile("Lichess", false), profile("GitHub", true)],
         leaks_known: true,
+        silent: vec![],
         code: "prospicio-1a2b3c4d".into(),
     }
 }
@@ -220,7 +221,7 @@ fn dossier() -> Dossier {
 type Scene = (&'static str, fn(&mut Prospicio));
 
 pub fn capture(dir: &Path) -> Result<(), String> {
-    let scenes: [Scene; 9] = [
+    let scenes: [Scene; 10] = [
         ("newsletter", |a| {
             a.page = 1;
             a.view.segment = accounts::NEWS;
@@ -271,6 +272,12 @@ pub fn capture(dir: &Path) -> Result<(), String> {
                 Verify { open: true, email: "maria@gmail.com".into(), remember: true, ..Verify::default() };
         }),
         ("settings", |a| a.settings_open = true),
+        ("scheda-vuota", |a| {
+            a.page = 4;
+            a.view.dossier = None;
+            a.view.form = crate::pages::dossier::Form::default();
+            a.snap = Arc::default();
+        }),
         ("empty", |a| a.snap = Arc::default()),
     ];
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -282,6 +289,8 @@ pub fn capture(dir: &Path) -> Result<(), String> {
                 app.pinned = true;
                 app.prefs = crate::platform::Preferences { dark, ..Default::default() };
                 app.snap = Arc::new(snapshot());
+                app.view.form.sync(&app.snap.identities);
+                app.view.form.fill(&dossier());
                 app.view.dossier = Some(Arc::new(dossier()));
                 app
             };
@@ -389,6 +398,40 @@ mod tests {
         assert!(app.verify.open);
         assert_eq!(app.verify.email, "maria@esempio.it");
         assert!(!app.progress.running);
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_form_saves_what_is_typed_and_asks_to_verify() {
+        let Some(mut head) = head() else { return };
+        let dir = std::env::temp_dir().join(format!("prospicio-scheda-{}", std::process::id()));
+        let config = Config {
+            dir: dir.clone(),
+            vault: Arc::new(MemoryVault::default()),
+            net: Net::loopback().unwrap(),
+            user_sites: vec![],
+            email_sites: vec![],
+            google: None,
+            wake: Arc::new(|| {}),
+        };
+        let mut app = Prospicio::new(4, Some(Box::new(move |_| start(config))));
+        app.pinned = true;
+        app.setup(&mut head.ctx);
+        head.settle(&mut app, 2.0);
+
+        // Senza email non parte nulla.
+        click(&mut head, &mut app, 500.0, 271.0);
+        head.step(&mut app, 1.0 / 60.0, &[Event::Text("maria".into())]);
+        click(&mut head, &mut app, 436.0, 632.0);
+        assert!(!app.verify.open && !app.view.rebuilding);
+
+        click(&mut head, &mut app, 870.0, 175.0);
+        head.step(&mut app, 1.0 / 60.0, &[Event::Text("Maria@esempio.it".into())]);
+        click(&mut head, &mut app, 436.0, 632.0);
+        assert!(app.verify.open && app.verify.then_rebuild && !app.view.rebuilding);
+        assert_eq!(app.verify.email, "maria@esempio.it");
+        wait(&mut head, &mut app, |a| a.snap.identities.len() == 2);
         drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }

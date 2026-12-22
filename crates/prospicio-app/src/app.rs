@@ -20,6 +20,7 @@ use rust_glass::prelude::*;
 use zeroize::Zeroizing;
 
 use crate::i18n::{Text, text};
+use crate::pages::dossier::{Form, Slot};
 use crate::pages::{self, Page, accounts};
 use crate::platform::{Preferences, open_link, preferences};
 use crate::theme::{self, Ink};
@@ -66,6 +67,7 @@ pub struct View {
     /// Scheda ricostruita: resta solo in memoria.
     pub dossier: Option<Arc<Dossier>>,
     pub rebuilding: bool,
+    pub form: Form,
 }
 
 #[derive(Default)]
@@ -79,6 +81,8 @@ pub struct Verify {
     pub busy: bool,
     pub error: Option<MailError>,
     pub then_search: bool,
+    /// Dopo la verifica l'analisi della scheda parte da sola.
+    pub then_rebuild: bool,
 }
 
 #[derive(Default)]
@@ -275,12 +279,16 @@ impl Prospicio {
                 Event::Verified(result) => {
                     self.verify.busy = false;
                     match result {
-                        Ok(_) => {
+                        Ok(email) => {
+                            let rebuild = self.verify.then_rebuild;
                             let search = self.verify.then_search;
                             self.verify = Verify::default();
                             ctx.toast(Some(Icon::Check), t.verified_ok);
                             if search {
                                 self.send(Command::StartScan);
+                            }
+                            if rebuild {
+                                self.rebuild(ctx, Some(email));
                             }
                         }
                         Err(e) => self.verify.error = Some(e),
@@ -337,6 +345,7 @@ impl Prospicio {
                     }
                 }
                 Event::Dossier(d) => {
+                    self.view.form.fill(&d);
                     self.view.dossier = Some(d);
                     self.view.rebuilding = false;
                 }
@@ -456,14 +465,7 @@ impl Prospicio {
                 self.page = CASES;
                 ctx.request_relayout();
             }
-            Act::Rebuild if self.snap.verified => {
-                self.view.rebuilding = true;
-                self.send(Command::Rebuild);
-            }
-            Act::Rebuild => {
-                let first = self.snap.identities.iter().find(|i| i.kind == Kind::Email);
-                self.open_verify(first.map(|i| i.value.clone()).unwrap_or_default(), false);
-            }
+            Act::Rebuild => self.rebuild(ctx, None),
             Act::Compose(id) => self.prepare(id),
             Act::History(id, open) => self.view.history = open.then_some(id),
             Act::Open(url) => {
@@ -488,6 +490,41 @@ impl Prospicio {
             }),
             Act::Settings => self.settings_open = true,
         }
+    }
+
+    /// Avvia l'analisi della scheda, o prima la verifica se nessuna email è ancora verificata.
+    fn rebuild(&mut self, ctx: &mut Context, just_verified: Option<String>) {
+        let t = self.t();
+        let new = match self.view.form.submit() {
+            Ok(new) => new,
+            Err(slot) => {
+                let name = slot.label(t);
+                ctx.toast(Some(Icon::Warning), format!("{}: {name}", t.n_bad));
+                return;
+            }
+        };
+        let mut emails = self.view.form.values(Slot::Email);
+        if !new.is_empty() {
+            self.send(Command::AddIdentities(new));
+        }
+        let verified = |e: &String| {
+            self.snap
+                .identities
+                .iter()
+                .any(|i| i.kind == Kind::Email && i.verified_at.is_some() && i.value == *e)
+        };
+        if just_verified.is_none() && !emails.iter().any(verified) {
+            if emails.is_empty() {
+                ctx.toast(Some(Icon::Info), t.form_need_mail);
+            } else {
+                self.open_verify(emails.swap_remove(0), false);
+                self.verify.then_rebuild = true;
+            }
+            return;
+        }
+        emails.extend(just_verified);
+        self.view.rebuilding = true;
+        self.send(Command::Rebuild { emails, usernames: self.view.form.values(Slot::Username) });
     }
 
     fn ask(&mut self, confirm: Confirm) {

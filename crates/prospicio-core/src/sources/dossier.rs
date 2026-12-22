@@ -95,6 +95,8 @@ pub struct Dossier {
     pub profiles: Vec<Profile>,
     /// `false` se l'elenco delle violazioni non ha risposto: l'assenza di fughe non è una conferma.
     pub leaks_known: bool,
+    /// Siti che non hanno risposto: per loro "non rilevato" non è una conferma.
+    pub silent: Vec<&'static str>,
     /// Codice da mettere in un profilo per dimostrare che è proprio.
     pub code: String,
 }
@@ -163,7 +165,7 @@ const PROVIDERS: &[Provider] = &[
     },
     Provider {
         site: "Keybase",
-        api: "https://keybase.io/_/api/1.0/user/lookup.json?usernames={u}&fields=profile,basics",
+        api: "https://keybase.io/_/api/1.0/user/lookup.json?usernames={u}&fields=profile,basics,proofs_summary",
         page: "https://keybase.io/{u}",
         id: "/them/0/id",
         name: "/them/0/profile/full_name",
@@ -266,6 +268,45 @@ fn same_link(a: &str, b: &str) -> bool {
         s.trim_end_matches('/').to_string()
     };
     clean(a) == clean(b)
+}
+
+/// Sito e username a cui porta un indirizzo, se è un profilo di un sito conosciuto.
+fn handle_of(url: &str) -> Option<(usize, String)> {
+    let bare = |s: &str| {
+        let s = s.trim_start_matches("https://").trim_start_matches("http://");
+        s.trim_start_matches("www.").trim_end_matches('/').to_string()
+    };
+    let url = bare(url);
+    PROVIDERS.iter().enumerate().find_map(|(n, p)| {
+        let page = bare(p.page);
+        let (head, tail) = page.split_once("{u}")?;
+        let start = url.get(..head.len()).filter(|s| s.eq_ignore_ascii_case(head))?;
+        let user = url[start.len()..].strip_suffix(tail)?;
+        let valid = !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+        valid.then(|| (n, user.to_string()))
+    })
+}
+
+/// Account che Keybase ha verificato come della stessa persona.
+fn keybase_links(body: &str) -> Vec<String> {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    let groups = v.pointer("/them/0/proofs_summary/by_presentation_group").and_then(Value::as_object);
+    let proofs = groups.into_iter().flat_map(|g| g.values()).filter_map(Value::as_array).flatten();
+    proofs.filter(|p| p["state"] == 1).filter_map(|p| field(p, "/service_url")).collect()
+}
+
+/// Account a cui GitHub attribuisce i commit pubblici fatti con questa email.
+fn github_profiles(body: &str, email: &str) -> Vec<String> {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    let mut out = Vec::new();
+    for i in v["items"].as_array().into_iter().flatten() {
+        let exact = field(i, "/commit/author/email").is_some_and(|e| e.eq_ignore_ascii_case(email));
+        // Un segnaposto di GitHub per le email senza account.
+        let login = field(i, "/author/login").filter(|l| exact && l != "invalid-email-address");
+        let url = login.map(|l| format!("https://github.com/{l}"));
+        out.extend(url.filter(|u| !out.contains(u)));
+    }
+    out
 }
 
 /// Chiave con cui si ricorda un profilo già confermato.
@@ -431,6 +472,14 @@ pub async fn rebuild(net: &Net, start: Start) -> Dossier {
             d.public.extend(public);
             linked.extend(links);
         }
+        let url =
+            format!("https://api.github.com/search/commits?q=author-email%3A{}&per_page=5", encode(email));
+        match body(net, &url).await {
+            Some((200, text)) => linked.extend(github_profiles(&text, email)),
+            // 422: nessun account usa questa email.
+            Some((422, _)) => {}
+            _ => d.silent.push("GitHub"),
+        }
         if n > 0 {
             // Il servizio gratuito ammette due richieste al secondo.
             tokio::time::sleep(Duration::from_millis(700)).await;
@@ -443,24 +492,61 @@ pub async fn rebuild(net: &Net, start: Start) -> Dossier {
         d.leaks_known &= found.is_some();
         d.leaks.extend(found.unwrap_or_default());
     }
-    let known =
-        Known { emails: &start.emails, linked: &linked, proofs: &start.proofs, code: &d.code.clone() };
-    let jobs = PROVIDERS.iter().map(|p| {
-        let (known, usernames) = (&known, &start.usernames);
-        async move {
-            let mut out = Vec::new();
-            for u in usernames {
-                let url = p.api.replace("{u}", &encode(u));
-                if let Some((200, text)) = body(net, &url).await {
-                    out.extend(read(p, u, &text, known));
-                }
-            }
-            out
+    let code = d.code.clone();
+    let mut asks: Vec<(usize, String)> = Vec::new();
+    for n in 0..PROVIDERS.len() {
+        asks.extend(start.usernames.iter().map(|u| (n, u.clone())));
+    }
+    let typed = asks.clone();
+    asks.extend(linked.iter().filter_map(|l| handle_of(l)));
+    let mut replies: Vec<(usize, String, String)> = Vec::new();
+    let mut done = BTreeSet::new();
+    // Ogni giro può scoprire altri profili della stessa persona.
+    for _ in 0..3 {
+        asks.retain(|(n, u)| done.insert((*n, u.to_lowercase())));
+        if asks.is_empty() {
+            break;
         }
-    });
-    for (profile, public) in join_all(jobs).await.into_iter().flatten() {
-        d.profiles.push(profile);
-        d.public.extend(public);
+        let jobs = PROVIDERS.iter().enumerate().map(|(n, p)| {
+            let mine = asks.iter().filter(move |a| a.0 == n);
+            async move {
+                let mut out = Vec::new();
+                for (_, u) in mine {
+                    out.push((n, u.clone(), body(net, &p.api.replace("{u}", &encode(u))).await));
+                }
+                out
+            }
+        });
+        let round = join_all(jobs).await;
+        asks.clear();
+        for (n, u, reply) in round.into_iter().flatten() {
+            let p = &PROVIDERS[n];
+            match reply {
+                Some((200, text)) => {
+                    let known =
+                        Known { emails: &start.emails, linked: &linked, proofs: &start.proofs, code: &code };
+                    if p.site == "Keybase" && read(p, &u, &text, &known).is_some_and(|(x, _)| x.proven) {
+                        let links = keybase_links(&text);
+                        asks.extend(links.iter().filter_map(|l| handle_of(l)));
+                        linked.extend(links);
+                    }
+                    replies.push((n, u, text));
+                }
+                // Bluesky risponde 400 quando il profilo non esiste.
+                Some((400 | 404 | 410, _)) => {}
+                _ if !d.silent.contains(&p.site) => d.silent.push(p.site),
+                _ => {}
+            }
+        }
+    }
+    let known = Known { emails: &start.emails, linked: &linked, proofs: &start.proofs, code: &code };
+    for (n, u, text) in replies {
+        let Some((profile, public)) = read(&PROVIDERS[n], &u, &text, &known) else { continue };
+        // Un profilo trovato da Prospicio e non provato è di un estraneo: non se ne parla.
+        if profile.proven || typed.contains(&(n, u)) {
+            d.profiles.push(profile);
+            d.public.extend(public);
+        }
     }
     tidy(&mut d);
     d
@@ -558,6 +644,34 @@ mod tests {
         assert_eq!(Field::of_class("Spoken languages"), None);
         assert_eq!(Field::of_class("Ages"), Some(Field::Birth));
         assert_eq!(Field::of_class("Partial credit card data"), Some(Field::Document));
+    }
+
+    #[test]
+    fn proven_links_lead_to_other_profiles() {
+        let name = |url| handle_of(url).map(|(n, u)| (PROVIDERS[n].site, u));
+        assert_eq!(name("https://github.com/maria"), Some(("GitHub", "maria".into())));
+        assert_eq!(name("http://www.GitHub.com/Maria/"), Some(("GitHub", "Maria".into())));
+        assert_eq!(name("https://mastodon.social/@maria"), Some(("Mastodon", "maria".into())));
+        assert_eq!(name("https://bsky.app/profile/maria.bsky.social"), Some(("Bluesky", "maria".into())));
+        assert_eq!(name("https://github.com/maria/progetto"), None);
+        assert_eq!(name("https://github.com/"), None);
+        assert_eq!(name("https://altro.example/è"), None);
+        let text = r#"{"them":[{"proofs_summary":{"by_presentation_group":{
+            "github":[{"state":1,"service_url":"https://github.com/maria"}],
+            "reddit":[{"state":2,"service_url":"https://reddit.com/user/altra"}]}}}]}"#;
+        assert_eq!(keybase_links(text), ["https://github.com/maria"]);
+        let commit = |email: &str, login: &str| {
+            format!(r#"{{"commit":{{"author":{{"email":"{email}"}}}},"author":{{"login":"{login}"}}}}"#)
+        };
+        let items = [
+            commit("Maria@esempio.it", "maria"),
+            commit("maria@esempio.it", "maria"),
+            commit("altra@esempio.it", "altra"),
+            commit("maria@esempio.it", "invalid-email-address"),
+        ];
+        let text = format!(r#"{{"items":[{}]}}"#, items.join(","));
+        assert_eq!(github_profiles(&text, "maria@esempio.it"), ["https://github.com/maria"]);
+        assert!(github_profiles("errore", "maria@esempio.it").is_empty());
     }
 
     #[test]

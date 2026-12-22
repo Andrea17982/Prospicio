@@ -72,8 +72,11 @@ pub enum Command {
     /// Prova a fare tutto da solo: cerca a chi scrivere e, se la persona lo ha scelto, invia.
     Delete(String),
     CancelDelete(String),
-    /// Ricostruisce la scheda a partire da email verificate e profili confermati.
-    Rebuild,
+    /// Ricostruisce la scheda. Delle email indicate contano solo quelle verificate.
+    Rebuild {
+        emails: Vec<String>,
+        usernames: Vec<String>,
+    },
     /// Dopo la prima richiesta vista per intero, le successive partono senza chiedere.
     SetAutoSend(bool),
     AddPage(String),
@@ -547,7 +550,7 @@ impl Engine {
                     self.look_for_contact(id, site_key)?;
                 }
             }
-            Command::Rebuild => self.rebuild()?,
+            Command::Rebuild { emails, usernames } => self.rebuild(&emails, usernames)?,
             Command::CancelDelete(site_key) => {
                 self.deleting.remove(&site_key);
             }
@@ -1012,8 +1015,14 @@ impl Engine {
         self.store.setting("proofs").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
-    fn rebuild(&mut self) -> rusqlite::Result<()> {
-        if !self.store.has_verified_email()? {
+    fn rebuild(&mut self, emails: &[String], usernames: Vec<String>) -> rusqlite::Result<()> {
+        let identities = self.store.identities()?;
+        // Le email non verificate restano fuori: potrebbero essere di un'altra persona.
+        let mine: Vec<&Identity> = identities
+            .iter()
+            .filter(|i| i.kind == Kind::Email && i.verified_at.is_some() && emails.contains(&i.value))
+            .collect();
+        if mine.is_empty() {
             self.notice(Notice::NeedVerification);
             return Ok(());
         }
@@ -1026,20 +1035,12 @@ impl Engine {
                 code
             }
         };
-        let identities = self.store.identities()?;
-        // Le email non verificate restano fuori: potrebbero essere di un'altra persona.
-        let mine: Vec<&Identity> =
-            identities.iter().filter(|i| i.kind == Kind::Email && i.verified_at.is_some()).collect();
         let breaches = self.store.breaches()?;
         let leaks = breaches.iter().filter(|(id, _)| mine.iter().any(|i| i.id == *id));
         let start = dossier::Start {
             leaks: leaks.flat_map(|(_, b)| dossier::from_breach(b)).collect(),
             emails: mine.iter().map(|i| i.value.clone()).collect(),
-            usernames: identities
-                .iter()
-                .filter(|i| i.kind == Kind::Username)
-                .map(|i| i.value.clone())
-                .collect(),
+            usernames,
             proofs: self.proofs(),
             code,
         };

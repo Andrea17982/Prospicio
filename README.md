@@ -39,9 +39,9 @@ Nessun programma trova tutto: a fine ricerca vedi anche quanti siti non hanno ri
 
 ## Scheda ricostruita
 
-Parte dalle tue email verificate e prova a ricostruire il resto: telefono, indirizzo, età, studi, lavoro. Per ogni campo vedi cosa legge chiunque, cosa era tra i dati usciti in una violazione e in che anno.
+Compila i campi che vuoi e premi **Analizza e ricostruisci**. Prospicio parte dalla tua email verificata, trova i profili collegati e riempie il resto: nome, telefono, città, età, studi, lavoro. Dove non trova nulla scrive **Non rilevato**.
 
-Dei profili pubblici legge solo quelli che dimostri essere tuoi. Delle violazioni conosce il tipo di dato, non il valore: Prospicio non usa archivi rubati.
+Se un dato online è diverso dal tuo te lo mostra, e segnala quali tipi di dato sono usciti in una violazione e in che anno. Legge solo profili che risultano tuoi e non usa archivi rubati.
 
 ## Solo per i tuoi dati
 
