@@ -37,6 +37,12 @@ Username su oltre 600 siti pubblici, password salvate esportate dal browser, cas
 
 Nessun programma trova tutto: a fine ricerca vedi anche quanti siti non hanno risposto.
 
+## Scheda ricostruita
+
+Parte dalle tue email verificate e prova a ricostruire il resto: telefono, indirizzo, età, studi, lavoro. Per ogni campo vedi cosa legge chiunque, cosa era tra i dati usciti in una violazione e in che anno.
+
+Dei profili pubblici legge solo quelli che dimostri essere tuoi. Delle violazioni conosce il tipo di dato, non il valore: Prospicio non usa archivi rubati.
+
 ## Solo per i tuoi dati
 
 La ricerca parte dopo aver verificato una tua email. Prospicio non salva foto, contatti o biografie, non aggira blocchi e non legge mai le password. L'archivio è cifrato e la chiave resta nel Gestore credenziali di Windows.

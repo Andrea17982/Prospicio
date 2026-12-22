@@ -11,6 +11,7 @@ use prospicio_core::removal::cases::{Action, CaseKind};
 use prospicio_core::removal::catalog::Difficulty;
 use prospicio_core::removal::contact::{Contact, Health, Plan};
 use prospicio_core::removal::templates::Draft;
+use prospicio_core::sources::dossier::Dossier;
 use prospicio_core::sources::mailbox::{Hosts, MailError, Provider, provider};
 use prospicio_core::sources::passwords::CsvError;
 use prospicio_core::sources::web::{GARANTE, GOOGLE_REMOVAL};
@@ -24,10 +25,10 @@ use crate::platform::{Preferences, open_link, preferences};
 use crate::theme::{self, Ink};
 use crate::widgets::{action_bar, danger, primary, quiet};
 
-pub const PAGE_KEYS: [&str; 5] = ["search", "accounts", "breaches", "web", "cases"];
+pub const PAGE_KEYS: [&str; 6] = ["search", "accounts", "breaches", "web", "dossier", "cases"];
 const SEARCH: usize = 0;
 const ACCOUNTS: usize = 1;
-const CASES: usize = 4;
+const CASES: usize = 5;
 pub const ICON_RGBA: &[u8] = include_bytes!("../../../assets/prospicio.rgba");
 
 /// Ciò che una pagina chiede di fare.
@@ -43,6 +44,7 @@ pub enum Act {
     Open(String),
     /// Ricerca con dati personali nell'indirizzo: la prima volta chiede conferma.
     OpenSearch(String),
+    Rebuild,
     PickCsv,
     Settings,
 }
@@ -61,6 +63,9 @@ pub struct View {
     pub engine: usize,
     pub page_url: String,
     pub history: Option<i64>,
+    /// Scheda ricostruita: resta solo in memoria.
+    pub dossier: Option<Arc<Dossier>>,
+    pub rebuilding: bool,
 }
 
 #[derive(Default)]
@@ -331,10 +336,17 @@ impl Prospicio {
                         self.prepare(case);
                     }
                 }
+                Event::Dossier(d) => {
+                    self.view.dossier = Some(d);
+                    self.view.rebuilding = false;
+                }
                 Event::OpenUrl(url) => {
                     open_link(&url);
                 }
-                Event::Notice(n) => self.notice(ctx, n),
+                Event::Notice(n) => {
+                    self.view.rebuilding &= !matches!(n, Notice::NeedVerification | Notice::Storage(_));
+                    self.notice(ctx, n);
+                }
                 Event::Wiped => {
                     self.view = View::default();
                     self.plans.clear();
@@ -444,6 +456,14 @@ impl Prospicio {
                 self.page = CASES;
                 ctx.request_relayout();
             }
+            Act::Rebuild if self.snap.verified => {
+                self.view.rebuilding = true;
+                self.send(Command::Rebuild);
+            }
+            Act::Rebuild => {
+                let first = self.snap.identities.iter().find(|i| i.kind == Kind::Email);
+                self.open_verify(first.map(|i| i.value.clone()).unwrap_or_default(), false);
+            }
             Act::Compose(id) => self.prepare(id),
             Act::History(id, open) => self.view.history = open.then_some(id),
             Act::Open(url) => {
@@ -509,6 +529,7 @@ impl Prospicio {
             (Icon::User, t.nav_accounts),
             (Icon::Warning, t.nav_breaches),
             (Icon::Link, t.nav_web),
+            (Icon::Eye, t.nav_dossier),
             (Icon::Layers, t.nav_cases),
         ];
         Panel::new("sidebar", side).padding(16.0).show(ctx, |ui| {
@@ -1219,6 +1240,7 @@ impl App for Prospicio {
                         SEARCH => pages::search::show(ui, p),
                         2 => pages::breaches::show(ui, p),
                         3 => pages::web::show(ui, p),
+                        4 => pages::dossier::show(ui, p),
                         _ => pages::cases::show(ui, p),
                     }
                 });

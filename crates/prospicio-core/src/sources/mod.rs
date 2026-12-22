@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod breaches;
+pub mod dossier;
 pub mod email;
 pub mod mailbox;
 pub mod passwords;

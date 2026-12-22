@@ -4,7 +4,7 @@ Ultimo aggiornamento: 22 dicembre 2026.
 
 ## Stato
 
-Versione 1.1.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
+Versione 1.2.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenze elencate qui sotto.
 
 ## Decisioni prese dopo la specifica
 
@@ -16,6 +16,7 @@ Versione 1.1.0. Le tappe da 0 a 5 della specifica sono scritte, con le differenz
 - Accesso Microsoft non incluso: non è stata trovata una conferma affidabile che l'email restituita sia verificata. Chi usa Outlook verifica un altro indirizzo.
 - Accesso Google disponibile solo se si compila con `PROSPICIO_GOOGLE_CLIENT_ID` e `PROSPICIO_GOOGLE_CLIENT_SECRET`.
 - I controlli email sono 12 e non 30: sono entrati solo quelli provati uno per uno.
+- **Scheda ricostruita** (`sources/dossier.rs`): richiesta che partiva da nome, città e username di chiunque. Limitata a email verificate e profili confermati, perché altrimenti servirebbe a schedare altre persone. Niente archivi rubati e niente accesso non ufficiale alle rubriche condivise.
 
 ## Misure
 
@@ -35,11 +36,14 @@ Le due ricerche precedono l'esclusione delle copie d'archivio da WhatsMyName.
 
 Ricerca del contatto privacy, 29 siti reali: trovato in 18, di cui 11 sicuri. Di solito meno di 3 secondi, fino a 24 se il sito non risponde.
 
+Scheda ricostruita: 1,3 secondi con un'email e due username di prova.
+
 ## Non verificato
 
 - Accesso IMAP, invio SMTP e disiscrizione con una casella reale.
 - Precisione con username reali del proprietario (obiettivo 90%).
 - Have I Been Pwned con una chiave reale.
+- Conferma di un profilo con il codice su un sito reale.
 - Lettore di schermo e scala DPI diversa dal 100%.
 - Revisione legale dei testi GDPR.
 

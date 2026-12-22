@@ -25,6 +25,7 @@ use crate::removal::send;
 use crate::removal::templates::{Draft, Facts, draft};
 use crate::scan::{HostGate, Outcome, run_all};
 use crate::sources::breaches::{Breach, Hibp, HibpError};
+use crate::sources::dossier::{self, Dossier};
 use crate::sources::email::EmailSite;
 use crate::sources::mailbox::{self, Collector, Hosts, MailError, Provider, Sender as MailSender};
 use crate::sources::passwords::{self, CsvError};
@@ -71,6 +72,8 @@ pub enum Command {
     /// Prova a fare tutto da solo: cerca a chi scrivere e, se la persona lo ha scelto, invia.
     Delete(String),
     CancelDelete(String),
+    /// Ricostruisce la scheda a partire da email verificate e profili confermati.
+    Rebuild,
     /// Dopo la prima richiesta vista per intero, le successive partono senza chiedere.
     SetAutoSend(bool),
     AddPage(String),
@@ -124,6 +127,7 @@ pub enum Event {
         to: String,
         result: Result<(), String>,
     },
+    Dossier(Arc<Dossier>),
     OpenUrl(String),
     Notice(Notice),
     Wiped,
@@ -263,6 +267,7 @@ enum Internal {
     Verified { result: Result<String, MailError>, remember: Option<(Hosts, Secret)> },
     Sent { case: i64, draft: Draft, english: bool, result: Result<(), String> },
     Planned { case: i64, site_key: String, plan: Plan },
+    Rebuilt(Dossier),
     Rechecked { case: i64, outcome: Outcome },
     Unsubscribed { host: String, ok: bool },
     UnsubscribeDone { done: usize, failed: usize },
@@ -542,6 +547,7 @@ impl Engine {
                     self.look_for_contact(id, site_key)?;
                 }
             }
+            Command::Rebuild => self.rebuild()?,
             Command::CancelDelete(site_key) => {
                 self.deleting.remove(&site_key);
             }
@@ -667,6 +673,19 @@ impl Engine {
                 self.plans.insert(site_key.clone(), plan.clone());
                 let sending = self.deleting.remove(&site_key) && self.send_alone(case, &plan)?;
                 self.emit(Event::Planned { site_key, case, plan, sending });
+            }
+            Internal::Rebuilt(d) => {
+                // Un profilo confermato resta tale anche dopo aver tolto il codice.
+                let mut proofs = self.proofs();
+                for p in d.profiles.iter().filter(|p| p.proven) {
+                    let key = dossier::proof_key(p.site, &p.username);
+                    if !proofs.contains(&key) {
+                        proofs.push(key);
+                    }
+                }
+                self.store
+                    .set_setting("proofs", &serde_json::to_string(&proofs).expect("testo serializzabile"))?;
+                self.emit(Event::Dossier(Arc::new(d)));
             }
             Internal::Rechecked { case, outcome } => match outcome {
                 Outcome::Found => self.act(case, Action::CheckPresent, |_| {})?,
@@ -984,6 +1003,50 @@ impl Engine {
         })?;
         self.csv = Some(path);
         self.emit(Event::CsvImported { sites: keys.len(), others: import.others });
+        Ok(())
+    }
+
+    // --- Scheda ricostruita ---
+
+    fn proofs(&self) -> Vec<String> {
+        self.store.setting("proofs").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    fn rebuild(&mut self) -> rusqlite::Result<()> {
+        if !self.store.has_verified_email()? {
+            self.notice(Notice::NeedVerification);
+            return Ok(());
+        }
+        let code = match self.store.setting("proof-code") {
+            Some(c) => c,
+            None => {
+                let random: String = new_key().iter().take(4).map(|b| format!("{b:02x}")).collect();
+                let code = format!("prospicio-{random}");
+                self.store.set_setting("proof-code", &code)?;
+                code
+            }
+        };
+        let identities = self.store.identities()?;
+        // Le email non verificate restano fuori: potrebbero essere di un'altra persona.
+        let mine: Vec<&Identity> =
+            identities.iter().filter(|i| i.kind == Kind::Email && i.verified_at.is_some()).collect();
+        let breaches = self.store.breaches()?;
+        let leaks = breaches.iter().filter(|(id, _)| mine.iter().any(|i| i.id == *id));
+        let start = dossier::Start {
+            leaks: leaks.flat_map(|(_, b)| dossier::from_breach(b)).collect(),
+            emails: mine.iter().map(|i| i.value.clone()).collect(),
+            usernames: identities
+                .iter()
+                .filter(|i| i.kind == Kind::Username)
+                .map(|i| i.value.clone())
+                .collect(),
+            proofs: self.proofs(),
+            code,
+        };
+        let (net, tx) = (self.config.net.clone(), self.internal.clone());
+        tokio::spawn(async move {
+            let _ = tx.send(Internal::Rebuilt(dossier::rebuild(&net, start).await));
+        });
         Ok(())
     }
 

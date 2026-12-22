@@ -14,6 +14,7 @@ use prospicio_core::removal::contact::{Health, Plan};
 use prospicio_core::removal::templates::{Facts, draft};
 use prospicio_core::sources::Source;
 use prospicio_core::sources::breaches::Breach;
+use prospicio_core::sources::dossier::{Dossier, Field, Leak, Profile, Public};
 use prospicio_core::store::{Newsletter, Ownership};
 use rust_glass::headless::Headless;
 use rust_glass::prelude::*;
@@ -182,6 +183,40 @@ fn write_bmp(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
     std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Scheda di esempio: valori letti da profili finti e violazioni inventate.
+fn dossier() -> Dossier {
+    let public = |field, value: &str, site, year: Option<&str>| Public {
+        field,
+        value: value.into(),
+        site,
+        url: "https://profilo.example/".into(),
+        year: year.map(String::from),
+    };
+    let leak = |field, title: &str, year: &str| Leak { field, title: title.into(), year: year.into() };
+    let profile = |site, proven| Profile {
+        site,
+        username: "mariarossi_".into(),
+        url: format!("https://{}.example/mariarossi_", site),
+        proven,
+    };
+    Dossier {
+        public: vec![
+            public(Field::Name, "Maria Rossi", "GitHub", Some("2024")),
+            public(Field::City, "Lecce", "Gravatar", None),
+            public(Field::Work, "Liutaia, Bottega Musicale", "Gravatar", None),
+        ],
+        leaks: vec![
+            leak(Field::Phone, "Bottega Musicale", "2024"),
+            leak(Field::Phone, "Quiz Lampo", "2021"),
+            leak(Field::Birth, "Quiz Lampo", "2021"),
+            leak(Field::Address, "Bottega Musicale", "2024"),
+        ],
+        profiles: vec![profile("Mastodon", false), profile("Lichess", false), profile("GitHub", true)],
+        leaks_known: true,
+        code: "prospicio-1a2b3c4d".into(),
+    }
+}
+
 type Scene = (&'static str, fn(&mut Prospicio));
 
 pub fn capture(dir: &Path) -> Result<(), String> {
@@ -200,7 +235,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
             a.trying = Some("bottega-musicale.example".into());
         }),
         ("guasto", |a| {
-            a.page = 4;
+            a.page = 5;
             let key = "bottega-musicale.example";
             let policy = Some(format!("https://{key}/privacy"));
             let plan = Plan { contact: None, health: Health::Broken(1014), policy, relay: false };
@@ -209,7 +244,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
             a.site_open = true;
         }),
         ("newsletter-altri", |a| {
-            a.page = 4;
+            a.page = 5;
             let key = "ricette-lente.example";
             let plan = Plan { contact: None, health: Health::Unknown, policy: None, relay: true };
             a.plans.insert(key.into(), plan);
@@ -217,7 +252,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
             a.site_open = true;
         }),
         ("compose", |a| {
-            a.page = 4;
+            a.page = 5;
             let ids = [EMAIL.to_string()];
             let facts = Facts {
                 site: "Treni e Viaggi",
@@ -247,6 +282,7 @@ pub fn capture(dir: &Path) -> Result<(), String> {
                 app.pinned = true;
                 app.prefs = crate::platform::Preferences { dark, ..Default::default() };
                 app.snap = Arc::new(snapshot());
+                app.view.dossier = Some(Arc::new(dossier()));
                 app
             };
             let mode = if dark { "scuro" } else { "chiaro" };
@@ -377,7 +413,7 @@ mod tests {
 
         // Segui porta alla pratica del sito.
         click(&mut head, &mut app, 1042.0, 444.0);
-        assert_eq!(app.page, 4);
+        assert_eq!(app.page, 5);
         assert_eq!(app.view.history, Some(2));
     }
 

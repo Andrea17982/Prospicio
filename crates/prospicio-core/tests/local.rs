@@ -299,6 +299,8 @@ async fn search_is_refused_without_a_verified_email() {
     b.add(Kind::Username, "vero");
     b.handle.send(Command::StartScan);
     b.until("rifiuto", |b| b.notices.contains(&Notice::NeedVerification));
+    b.handle.send(Command::Rebuild);
+    b.until("scheda rifiutata", |b| b.notices.len() == 2 && b.notices[1] == Notice::NeedVerification);
     assert_eq!(hits.load(Ordering::SeqCst), 0, "nessuna richiesta deve partire");
     let dir = b.dir.clone();
     drop(b);

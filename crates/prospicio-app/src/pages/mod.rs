@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod breaches;
 pub mod cases;
+pub mod dossier;
 pub mod search;
 pub mod web;
 

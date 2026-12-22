@@ -8,6 +8,7 @@ Segnala una vulnerabilità in privato da [Security → Report a vulnerability](h
 - **Password salvate**: dal CSV si leggono solo sito e nome utente. Un test cerca la password nell'archivio dopo ogni importazione.
 - **Posta**: accesso in sola lettura e solo alle intestazioni. La password per app viene salvata nel Gestore credenziali solo se colleghi la casella.
 - **Disiscrizione**: parte da sola solo verso indirizzi HTTPS pubblici e se il server di posta ha confermato la firma DKIM del messaggio.
+- **Scheda ricostruita**: il motore la rifiuta senza un'email verificata. Invia le email verificate a XposedOrNot, la loro impronta SHA-256 a Gravatar e gli username a nove siti pubblici. Il risultato non viene salvato; restano cifrati solo il codice di conferma e l'elenco dei profili confermati.
 - **Rete**: solo HTTPS, certificati sempre verificati, nessun reindirizzamento automatico.
 
 ## Cosa non protegge
